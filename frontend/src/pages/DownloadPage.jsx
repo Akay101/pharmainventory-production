@@ -44,7 +44,7 @@ export default function DownloadPage() {
           <img src="/assets/svgs/logoBrand/logoOnlyWithoutBackground.svg" alt="" className="w-11 h-11 object-contain shrink-0" />
           <span className="flex flex-col">
             <span className="font-extrabold text-xl tracking-tight text-foreground leading-tight">DavaDesk</span>
-            <span className="text-xs font-semibold text-muted-foreground">Smart Pharmacy Software</span>
+            <span className="text-xs font-semibold text-muted-foreground">Pharmacy Management Simplified</span>
           </span>
         </Link>
 

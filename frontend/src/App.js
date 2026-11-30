@@ -1,4 +1,5 @@
 import { IS_DESKTOP, useOnlineFeatures } from "./lib/desktop";
+import { switchTheme } from "./lib/themeTransition";
 import DesktopAuthorizePage from "./pages/DesktopAuthorizePage";
 import DownloadPage from "./pages/DownloadPage";
 import SyncCenterPage from "./pages/SyncCenterPage";
@@ -268,14 +269,8 @@ const AuthProvider = ({ children }) => {
       setSettings(prefs);
       setSettingsDefinitions(response.data.settings || []);
 
-      if (prefs.theme) {
-        localStorage.setItem("theme", prefs.theme);
-        if (prefs.theme === "light") {
-          document.documentElement.classList.add("light");
-        } else if (prefs.theme === "dark") {
-          document.documentElement.classList.remove("light");
-        }
-      }
+      // The saved theme (it may differ from this device's): switched with the circle
+      if (prefs.theme === "light" || prefs.theme === "dark") switchTheme(prefs.theme);
     } catch (error) {
       console.error("Settings error:", error);
     }
@@ -286,14 +281,8 @@ const AuthProvider = ({ children }) => {
       // Optimistic update
       setSettings((prev) => ({ ...prev, [key]: value }));
 
-      if (key === "theme") {
-        localStorage.setItem("theme", value);
-        if (value === "light") {
-          document.documentElement.classList.add("light");
-        } else if (value === "dark") {
-          document.documentElement.classList.remove("light");
-        }
-      }
+      // (the toggles already switched it with the animation; this is a no-op then)
+      if (key === "theme" && (value === "light" || value === "dark")) switchTheme(value);
 
       await axios.post(
         `${API}/settings/update`,
@@ -377,8 +366,9 @@ const AuthProvider = ({ children }) => {
     }
     fetchSettings();
     authChannel?.postMessage("login");
-    // The logo film plays while the dashboard loads underneath
-    playIntro();
+    // The brand intro plays while the dashboard loads underneath; with the
+    // pharmacy's own logo it flips to their logo and name at the end
+    playIntro(data.pharmacy || null);
     return data.user;
   };
 

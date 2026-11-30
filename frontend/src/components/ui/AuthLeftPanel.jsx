@@ -149,7 +149,7 @@ export default function AuthLeftPanel({
               DavaDesk
             </span>
             <span className="text-[11px] font-semibold text-zinc-300">
-              Smart Pharmacy Software
+              Pharmacy Management Simplified
             </span>
           </div>
         </div>

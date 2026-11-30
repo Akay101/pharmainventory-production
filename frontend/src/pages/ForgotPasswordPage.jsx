@@ -112,7 +112,7 @@ export default function ForgotPasswordPage() {
             />
             <div className="flex flex-col">
               <span className="font-extrabold text-2xl tracking-tight text-foreground leading-tight">DavaDesk</span>
-              <span className="text-xs font-semibold text-muted-foreground">Smart Pharmacy Software</span>
+              <span className="text-xs font-semibold text-muted-foreground">Pharmacy Management Simplified</span>
             </div>
           </div>
 

@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
+import { switchTheme } from "../lib/themeTransition";
+import { ThemeIcon } from "./ui/ThemeToggle";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
 import { API, useAuth } from "../App";
@@ -35,8 +37,6 @@ import {
   Menu,
   ChevronDown,
   Bell,
-  Sun,
-  Moon,
   Activity,
   Sparkles,
   CalendarX,
@@ -337,16 +337,11 @@ export default function DashboardLayout() {
     return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`);
   };
 
-  const toggleTheme = () => {
+  // The new theme opens as a circle from the button pressed (lib/themeTransition.js)
+  const toggleTheme = (e) => {
     const nextDark = !isDark;
     setIsDark(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.remove("light");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.documentElement.classList.add("light");
-      localStorage.setItem("theme", "light");
-    }
+    switchTheme(nextDark ? "dark" : "light", e?.currentTarget);
     updateSetting("theme", nextDark ? "dark" : "light");
   };
 
@@ -483,12 +478,14 @@ export default function DashboardLayout() {
               >
                 {pharmacy?.logo_url ? (
                   <img
+                    data-brand-logo
                     src={pharmacy.logo_url}
                     alt={pharmacy.name}
                     className="w-9 h-9 rounded-xl object-cover border border-border/60 shadow-sm group-hover:scale-105 transition-transform"
                   />
                 ) : (
                   <img
+                    data-brand-logo
                     src="/assets/svgs/logoBrand/logoOnlyWithoutBackground.svg"
                     alt="DavaDesk"
                     className="w-9 h-9 object-contain group-hover:scale-105 transition-transform"
@@ -497,7 +494,7 @@ export default function DashboardLayout() {
                 <div onClick={(e) => e.stopPropagation()} className="min-w-0">
                 <PharmacySwitcher>
                 <div className="flex flex-col min-w-0 max-w-[160px] max-md:max-w-[140px] 2xl:max-w-[220px]">
-                  <span className="font-black text-sm tracking-tight text-foreground group-hover:text-orange-500 transition-colors leading-tight truncate">
+                  <span data-brand-name className="font-black text-sm tracking-tight text-foreground group-hover:text-orange-500 transition-colors leading-tight truncate">
                     {pharmacy?.name || "DavaDesk"}
                   </span>
                   <span className="text-[10px] text-orange-600 dark:text-orange-400 font-extrabold flex items-center gap-1 truncate">
@@ -539,11 +536,7 @@ export default function DashboardLayout() {
                 className="group relative hover:bg-muted/80 rounded-xl transition-all duration-200 hover:scale-105 active:scale-90 border border-border/60 dark:border-border/40 h-9 w-9 cursor-pointer max-md:hidden"
                 title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
               >
-                {isDark ? (
-                  <Sun className="w-4.5 h-4.5 text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.4)] transition-transform duration-300 group-hover:rotate-45" />
-                ) : (
-                  <Moon className="w-4.5 h-4.5 text-orange-600 drop-shadow-[0_0_8px_rgba(234,88,12,0.3)] transition-transform duration-300 group-hover:-rotate-12" />
-                )}
+                <ThemeIcon dark={isDark} className="w-4.5 h-4.5" />
               </Button>
 
               {/* Alerts + activity (one spot in the welcome tour) */}
