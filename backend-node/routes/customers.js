@@ -7,6 +7,7 @@ const { logActivity } = require("../utils/activityLogger");
 
 const { requireSubscription } = require("../middleware/subscription");
 const tiers = require("../services/customerTiers");
+const { cleanCustomerDetails, firstError } = require("../utils/customerDetails");
 const { generateCustomerStatementPDF, billMoney, totalsOf } = require("../services/customerStatementPdf");
 
 const escapeRegex = (str) => {
@@ -152,8 +153,11 @@ router.put("/:customer_id/tier", auth, requireSubscription(), adminOnly, async (
 // POST /api/customers
 router.post("/", auth, requireSubscription(), async (req, res, next) => {
   try {
-    const { name, mobile, email, address } = req.body;
+    const { name, mobile, email } = req.body;
     const db = mongoose.connection.db;
+    // Address, city, pincode, gender, date of birth, GSTIN: optional, checked when given
+    const { details, errors } = cleanCustomerDetails(req.body);
+    if (firstError(errors)) return res.status(400).json({ detail: firstError(errors), code: "CUSTOMER_DETAILS", errors });
 
     const customerId = uuidv4();
     const customerData = {
@@ -162,7 +166,8 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
       name,
       mobile: mobile || null,
       email: email || null,
-      address: address || null,
+      address: null,
+      ...details,
       total_debt: 0,
       total_advance: 0,
       created_at: new Date().toISOString(),
@@ -338,14 +343,17 @@ router.put(
   requireSubscription(),
   async (req, res, next) => {
     try {
-      const { name, mobile, email, address } = req.body;
+      const { name, mobile, email } = req.body;
       const db = mongoose.connection.db;
+      // Only the details sent change; "" clears one
+      const { details, errors } = cleanCustomerDetails(req.body);
+      if (firstError(errors)) return res.status(400).json({ detail: firstError(errors), code: "CUSTOMER_DETAILS", errors });
 
       const result = await db
         .collection("customers")
         .updateOne(
           { id: req.params.customer_id, pharmacy_id: req.user.pharmacy_id },
-          { $set: { name, mobile, email, address } }
+          { $set: { name, mobile, email, ...details } }
         );
 
       if (result.matchedCount === 0) {

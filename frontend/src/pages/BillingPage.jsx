@@ -104,6 +104,8 @@ import { TierBadge } from "../components/customers/CustomerTiers";
 import ScheduleBadge, { ScheduleBadges, scheduleRowClass, strictestSchedule } from "../components/ScheduleBadge";
 import MarginCheckDialog, { marginCheckOf, marginStatusOf, ProfitFlag, marginRowClass } from "../components/billing/MarginCheck";
 import LastDiscountReminder from "../components/billing/LastDiscountReminder";
+import CustomerMoreDetails from "../components/billing/CustomerMoreDetails";
+import { customerDetailErrors, detailsPayload, detailsOf, filledCount, mobileDigits } from "../lib/customerDetails";
 import Loader from "../components/Loader";
 import BillingScannerModal from "../components/BillingScannerModal";
 import { formatDate, formatExpiry, formatExpiryInput, expiryToIso, openScanner, isPhone } from "./utils";
@@ -385,6 +387,13 @@ export default function BillingPage() {
     customer_email: "",
   });
   const [selectedCustomerStats, setSelectedCustomerStats] = useState(null);
+  // Optional customer details (address, city, pincode...): the panel, and whether
+  // a save was tried, after which wrong entries show their message
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [detailsTried, setDetailsTried] = useState(false);
+  const shownDetailErrors = detailsTried
+    ? customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email })
+    : {};
   const [billDiscount, setBillDiscount] = useState(""); // text so it can be cleared; parse when used
   const [isPaid, setIsPaid] = useState(true);
   const [paymentMode, setPaymentMode] = useState("");
@@ -2217,6 +2226,7 @@ export default function BillingPage() {
         customer_name: customer.name,
         customer_mobile: customer.mobile || "",
         customer_email: customer.email || "",
+        customer_details: detailsOf(customer),
       });
       setPickedCustomerTier(customer.tier ? customer : null);
       // Their tier / personal discount, unless a discount was already typed
@@ -2444,6 +2454,17 @@ export default function BillingPage() {
       openCustomerPicker();
       return;
     }
+    // Mobile, email and the optional details: empty is fine, wrong is not
+    const detailErrors = customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email });
+    const firstDetailError = Object.entries(detailErrors)[0];
+    if (firstDetailError) {
+      setDetailsTried(true);
+      const [errField, errText] = firstDetailError;
+      if (errField !== "mobile" && errField !== "email") setShowMoreDetails(true);
+      toast.error(errText, { description: "Fix it or leave the field empty" });
+      setTimeout(() => document.querySelector(`[data-testid="customer-${errField}"]`)?.focus(), 80);
+      return;
+    }
 
     if (settings?.billing_payment_mode_mandatory && (isPaid || isAdvancePaid || (isCredit && parseFloat(paidNow) > 0)) && (!paymentMode || paymentMode === "none")) {
       toast.error("Payment mode is mandatory for paid or advance paid bills. Please select Cash, UPI, or Card.");
@@ -2500,9 +2521,10 @@ export default function BillingPage() {
       const response = await axios.post(`${API}/bills`, {
         prescription_id: prescription?.id || null,
         customer_id: customerInfo.customer_id || null,
-        customer_name: customerInfo.customer_name,
-        customer_mobile: customerInfo.customer_mobile,
-        customer_email: customerInfo.customer_email || null,
+        customer_name: String(customerInfo.customer_name).trim(),
+        customer_mobile: customerInfo.customer_mobile ? mobileDigits(customerInfo.customer_mobile) : "",
+        customer_email: customerInfo.customer_email ? String(customerInfo.customer_email).trim() : null,
+        customer_details: detailsPayload(customerInfo.customer_details),
         billing_date: billingDate,
         doctor: doctorName || null,
         // Payment reminder: the bill falls due this many days after the bill date
@@ -2569,6 +2591,8 @@ export default function BillingPage() {
       });
 
       toast.success(`Bill ${response.data.bill?.bill_no || response.data.bill_no} created successfully`);
+      setDetailsTried(false);
+      setShowMoreDetails(false);
       if (response.data.bill?.prescription_pending) {
         toast.warning("Prescription still to upload", { description: "Find this bill under Rx pending in All bills and upload it there." });
       }
@@ -2986,14 +3010,21 @@ export default function BillingPage() {
       }
     }
 
+    // Optional, but checked when typed (same as a new bill)
+    const editErrors = customerDetailErrors({}, { mobile: editingBillData.customer_mobile, email: editingBillData.customer_email });
+    if (!String(editingBillData.customer_name || "").trim() || editErrors.mobile || editErrors.email) {
+      toast.error(editErrors.mobile || editErrors.email || "Please enter the customer's name", { description: "Mobile and email are optional: fix them or leave them empty" });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const response = await axios.put(`${API}/bills/${editingBillId}`, {
         prescription_id: editPrescription?.id || null,
         customer_id: editingBillData.customer_id || null,
-        customer_name: editingBillData.customer_name,
-        customer_mobile: editingBillData.customer_mobile,
-        customer_email: editingBillData.customer_email || null,
+        customer_name: String(editingBillData.customer_name).trim(),
+        customer_mobile: editingBillData.customer_mobile ? mobileDigits(editingBillData.customer_mobile) : "",
+        customer_email: editingBillData.customer_email ? String(editingBillData.customer_email).trim() : null,
         billing_date: editingBillData.billing_date,
         doctor: editingBillData.doctor || null,
         items: validItems.map(
@@ -3917,13 +3948,15 @@ export default function BillingPage() {
                   onChange={(e) =>
                     setCustomerInfo({
                       ...customerInfo,
-                      customer_mobile: e.target.value,
+                      customer_mobile: e.target.value.slice(0, 16),
                     })
                   }
                   onKeyDown={(e) => handleTabDefault(e, "customer_mobile")}
-                  className="h-9 text-xs font-semibold rounded-xl border-border bg-background text-foreground shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:border-primary"
+                  inputMode="tel"
+                  className={`h-9 text-xs font-semibold rounded-xl border-border bg-background text-foreground shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:border-primary ${shownDetailErrors.mobile ? "border-red-500" : ""}`}
                   data-testid="customer-mobile"
                 />
+                {shownDetailErrors.mobile && <p className="text-[10px] font-semibold text-red-500 leading-tight">{shownDetailErrors.mobile}</p>}
               </div>
 
               <div className="space-y-1 w-[150px]">
@@ -3933,15 +3966,17 @@ export default function BillingPage() {
                 <Input
                   type="email"
                   placeholder="Optional"
-                  value={customerInfo.customer_email}
+                  value={customerInfo.customer_email || ""}
                   onChange={(e) =>
                     setCustomerInfo({
                       ...customerInfo,
                       customer_email: e.target.value,
                     })
                   }
-                  className="h-9 text-xs font-semibold rounded-xl border-border bg-background text-foreground shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:border-primary"
+                  className={`h-9 text-xs font-semibold rounded-xl border-border bg-background text-foreground shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:border-primary ${shownDetailErrors.email ? "border-red-500" : ""}`}
+                  data-testid="customer-email"
                 />
+                {shownDetailErrors.email && <p className="text-[10px] font-semibold text-red-500 leading-tight">{shownDetailErrors.email}</p>}
               </div>
 
               <div className="space-y-1 w-[140px] max-md:w-full relative">
@@ -4026,6 +4061,21 @@ export default function BillingPage() {
                   </div>
                 )}
               </div>
+
+              {/* Address, city, pincode... (optional), saved on the customer */}
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="customer-more-toggle"
+                onClick={() => setShowMoreDetails((v) => !v)}
+                className={`h-9 rounded-xl text-xs font-bold gap-1.5 ${showMoreDetails ? "border-primary text-primary bg-primary/5" : ""}`}
+              >
+                {showMoreDetails ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                {showMoreDetails ? "Hide details" : "More details"}
+                {!showMoreDetails && filledCount(customerInfo.customer_details) > 0 && (
+                  <span className="ml-0.5 rounded-full bg-primary/10 text-primary px-1.5 text-[10px] font-black">{filledCount(customerInfo.customer_details)}</span>
+                )}
+              </Button>
             </div>
 
             {/* Right: Customer Stats + Units / Total Summary Pill + Close */}
@@ -4079,6 +4129,15 @@ export default function BillingPage() {
               </Button>
             </div>
           </div>
+
+            {showMoreDetails && (
+              <CustomerMoreDetails
+                details={customerInfo.customer_details || {}}
+                onChange={(customer_details) => setCustomerInfo((prev) => ({ ...prev, customer_details }))}
+                errors={shownDetailErrors}
+                onClose={() => setShowMoreDetails(false)}
+              />
+            )}
 
             {/* Items Table - Inline Editable */}
             <div data-guide="bill-items" className="border border-border/70 rounded-xl overflow-hidden shadow-sm bg-background/50 mt-4">

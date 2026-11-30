@@ -19,6 +19,7 @@ const { parseMargin } = require("../utils/margin");
 const multer = require("multer");
 const prescriptions = require("../services/prescriptions");
 const { scheduleLines } = require("../utils/scheduleH1");
+const { cleanCustomerDetails, firstError } = require("../utils/customerDetails");
 const prescriptionUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: prescriptions.MAX_BYTES } });
 const { requireSubscription } = require("../middleware/subscription");
 const { catalogLimiter, GLOBAL_PAGE_SIZE, GLOBAL_MAX_PAGES, MIN_GLOBAL_QUERY } = require("../middleware/security");
@@ -77,6 +78,21 @@ async function customerForBill(db, pharmacyId, { name, mobile, email }) {
   });
   return id;
 }
+
+// Address, city, pincode... typed on the bill go onto the customer. Only what was
+// filled in: a blank field on the bill never wipes what the customer list holds.
+async function saveCustomerDetails(db, pharmacyId, customerId, details) {
+  const set = Object.fromEntries(Object.entries(details || {}).filter(([, v]) => v !== null && v !== undefined));
+  if (!customerId || !Object.keys(set).length) return;
+  await db.collection("customers").updateOne({ id: customerId, pharmacy_id: pharmacyId }, { $set: set });
+}
+
+// The bill's customer_details, checked before anything is saved: 400 if wrong
+const billCustomerDetails = (body) => {
+  const { details, errors } = cleanCustomerDetails(body?.customer_details);
+  const error = firstError(errors);
+  return error ? { error: { detail: error, code: "CUSTOMER_DETAILS", errors } } : { details };
+};
 
 // Generate bill number
 const generateBillNo = () => {
@@ -751,6 +767,8 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
   try {
     const rule = checkBill(req.access, req.body);
     if (rule) return res.status(rule.status).json(rule.body);
+    const extra = billCustomerDetails(req.body);
+    if (extra.error) return res.status(400).json(extra.error);
     const {
       customer_id,
       customer_name,
@@ -856,6 +874,7 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
     if (!customer_id && customer_name) {
       finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
+    await saveCustomerDetails(db, req.user.pharmacy_id, finalCustomerId, extra.details);
 
     // Calculate final customer debt and advance increments
     let activeDebt = 0;
@@ -1105,6 +1124,8 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
       const rule = checkBill(req.access, req.body, stored);
       if (rule) return res.status(rule.status).json(rule.body);
     }
+    const extra = billCustomerDetails(req.body);
+    if (extra.error) return res.status(400).json(extra.error);
     const {
       customer_id,
       customer_name,
@@ -1267,6 +1288,7 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
     if (!customer_id && customer_name) {
       finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
+    await saveCustomerDetails(db, req.user.pharmacy_id, finalCustomerId, extra.details);
 
     /* ---------------- Adjust customer debt and advance ---------------- */
 
