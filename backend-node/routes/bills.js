@@ -43,11 +43,25 @@ const realMobile = (mobile) => {
   return digits.length === 10 && !/^0+$/.test(digits) ? digits : null;
 };
 
-// The customer a bill typed by name (no one picked from the list) belongs to. The
-// mobile is optional: a real one finds the customer first, else the same name does
-// (any capitals), else a new customer is saved so the list offers them next time.
-// A customer saved without a mobile gets the one this bill brings.
-async function customerForBill(db, pharmacyId, { name, mobile, email }) {
+// Walk-in (quick billing): no customer is saved or linked. Sent as walk_in, or as
+// no name / "Walk-in" with no customer picked.
+const WALK_IN_RE = /^walk[\s-]?in(\s+customer)?$/i;
+const isWalkIn = (body) => {
+  if (body?.customer_id) return false;
+  const name = String(body?.customer_name || "").trim();
+  return body?.walk_in === true || !name || WALK_IN_RE.test(name);
+};
+// A mobile a new customer can be saved with: 10 digits starting 6-9 (+91 or 0 allowed)
+const newCustomerMobile = (mobile) => {
+  let d = String(mobile || "").replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  return /^[6-9]\d{9}$/.test(d) ? d : null;
+};
+
+// The customer already on file for a name typed on a bill: a real mobile finds
+// them first, else the same name (any capitals) unless it has another mobile
+async function findCustomer(db, pharmacyId, { name, mobile }) {
   const cleanName = String(name || "").trim();
   const digits = realMobile(mobile);
   let found = null;
@@ -59,6 +73,34 @@ async function customerForBill(db, pharmacyId, { name, mobile, email }) {
     // Same name but another mobile: a different person
     if (found && digits && realMobile(found.mobile) && realMobile(found.mobile) !== digits) found = null;
   }
+  return found;
+}
+
+// Checked before anything is saved: walk-in bills can't run on udhar or advance
+// (there's no one to owe it), and a new customer needs their mobile
+async function billCustomerRule(db, pharmacyId, body) {
+  const on = (v) => v === true || v === "true";
+  if (isWalkIn(body)) {
+    if (on(body.is_credit) || on(body.is_advance_paid)) {
+      return { detail: "Udhar and advance bills need a customer: pick one, or add them with their mobile", code: "CUSTOMER_NEEDED" };
+    }
+    return null;
+  }
+  if (body.customer_id) return null;
+  if (await findCustomer(db, pharmacyId, { name: body.customer_name, mobile: body.customer_mobile })) return null;
+  if (!newCustomerMobile(body.customer_mobile)) {
+    return { detail: "Enter the new customer's 10-digit mobile, or bill as walk-in", code: "CUSTOMER_MOBILE" };
+  }
+  return null;
+}
+
+// The customer a bill typed by name (no one picked from the list) belongs to: the
+// one on file (findCustomer), else a new customer saved with the bill so the list
+// offers them next time. A customer saved without a mobile gets the one this bill brings.
+async function customerForBill(db, pharmacyId, { name, mobile, email }) {
+  const cleanName = String(name || "").trim();
+  const digits = realMobile(mobile);
+  const found = await findCustomer(db, pharmacyId, { name, mobile });
   if (found) {
     if (digits && !realMobile(found.mobile)) {
       await db.collection("customers").updateOne({ id: found.id, pharmacy_id: pharmacyId }, { $set: { mobile: String(mobile).trim() } });
@@ -71,7 +113,7 @@ async function customerForBill(db, pharmacyId, { name, mobile, email }) {
     id,
     pharmacy_id: pharmacyId,
     name: cleanName,
-    mobile: digits ? String(mobile).trim() : null,
+    mobile: newCustomerMobile(mobile) || (digits ? String(mobile).trim() : null),
     email: email || null,
     total_debt: 0,
     created_at: new Date().toISOString(),
@@ -769,6 +811,9 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
     if (rule) return res.status(rule.status).json(rule.body);
     const extra = billCustomerDetails(req.body);
     if (extra.error) return res.status(400).json(extra.error);
+    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body);
+    if (customerRule) return res.status(400).json(customerRule);
+    const walkIn = isWalkIn(req.body);
     const {
       customer_id,
       customer_name,
@@ -871,7 +916,7 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
 
     // Handle customer
     let finalCustomerId = customer_id;
-    if (!customer_id && customer_name) {
+    if (!customer_id && customer_name && !walkIn) {
       finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
     await saveCustomerDetails(db, req.user.pharmacy_id, finalCustomerId, extra.details);
@@ -1126,6 +1171,9 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
     }
     const extra = billCustomerDetails(req.body);
     if (extra.error) return res.status(400).json(extra.error);
+    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body);
+    if (customerRule) return res.status(400).json(customerRule);
+    const walkIn = isWalkIn(req.body);
     const {
       customer_id,
       customer_name,
@@ -1285,7 +1333,7 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
 
     let finalCustomerId = customer_id;
 
-    if (!customer_id && customer_name) {
+    if (!customer_id && customer_name && !walkIn) {
       finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
     await saveCustomerDetails(db, req.user.pharmacy_id, finalCustomerId, extra.details);

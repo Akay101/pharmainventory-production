@@ -95,6 +95,7 @@ import {
   Sparkles,
   QrCode,
   Undo2,
+  UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import CustomerFilter from "../components/CustomerFilter";
@@ -105,7 +106,7 @@ import ScheduleBadge, { ScheduleBadges, scheduleRowClass, strictestSchedule } fr
 import MarginCheckDialog, { marginCheckOf, marginStatusOf, ProfitFlag, marginRowClass } from "../components/billing/MarginCheck";
 import LastDiscountReminder from "../components/billing/LastDiscountReminder";
 import CustomerMoreDetails from "../components/billing/CustomerMoreDetails";
-import { customerDetailErrors, detailsPayload, detailsOf, filledCount, mobileDigits } from "../lib/customerDetails";
+import { customerDetailErrors, detailsPayload, detailsOf, filledCount, mobileDigits, isWalkInName, isWalkInInfo, validMobile } from "../lib/customerDetails";
 import Loader from "../components/Loader";
 import BillingScannerModal from "../components/BillingScannerModal";
 import { formatDate, formatExpiry, formatExpiryInput, expiryToIso, openScanner, isPhone } from "./utils";
@@ -391,8 +392,14 @@ export default function BillingPage() {
   // a save was tried, after which wrong entries show their message
   const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [detailsTried, setDetailsTried] = useState(false);
-  const shownDetailErrors = detailsTried
-    ? customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email })
+  // Walk-in bill (no customer details), or a new customer typed in (name + mobile needed)
+  const billWalkIn = customerInfo.walk_in === true || (!customerInfo.customer_id && isWalkInName(customerInfo.customer_name));
+  const newCustomerTyped = !billWalkIn && !customerInfo.customer_id && !!String(customerInfo.customer_name || "").trim();
+  const shownDetailErrors = detailsTried && !billWalkIn
+    ? {
+        ...customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email }),
+        ...(newCustomerTyped && !String(customerInfo.customer_mobile || "").trim() ? { mobile: "Mobile is needed for a new customer" } : {}),
+      }
     : {};
   const [billDiscount, setBillDiscount] = useState(""); // text so it can be cleared; parse when used
   const [isPaid, setIsPaid] = useState(true);
@@ -1598,7 +1605,7 @@ export default function BillingPage() {
     // ⚡ Instant Cache Hit (0ms)
     if (custSearchCacheRef.current.has(cacheKey)) {
       const cached = custSearchCacheRef.current.get(cacheKey);
-      setCustomerSuggestions(cached.customers || []);
+      setCustomerSuggestions((cached.customers || []).filter((c) => !isWalkInName(c?.name)));
       setHasMoreCustomerSuggestions(cached.has_more ?? false);
     }
 
@@ -1618,7 +1625,8 @@ export default function BillingPage() {
           `${API}/customers?search=${encodeURIComponent(trimmed)}&page=1&limit=15`,
           { signal: controller.signal }
         );
-        const data = response.data.customers || [];
+        // Walk-in has its own option, so an old "Walk-in" customer record isn't listed
+        const data = (response.data.customers || []).filter((c) => !isWalkInName(c?.name));
         const hasMore = response.data.pagination?.page < response.data.pagination?.total_pages;
 
         custSearchCacheRef.current.set(cacheKey, { customers: data, has_more: hasMore });
@@ -1682,7 +1690,7 @@ export default function BillingPage() {
       );
       setCustomerSuggestions((prev) => [
         ...prev,
-        ...(response.data.customers || []),
+        ...(response.data.customers || []).filter((c) => !isWalkInName(c?.name)),
       ]);
       setHasMoreCustomerSuggestions(
         response.data.pagination?.page < response.data.pagination?.total_pages
@@ -2221,12 +2229,15 @@ export default function BillingPage() {
         customer_email: customer.email || "",
       });
     } else {
+      // An old "Walk-in" customer record: bill as walk-in instead
+      if (isWalkInName(customer.name)) return chooseWalkIn();
       setCustomerInfo({
         customer_id: customer.id,
         customer_name: customer.name,
         customer_mobile: customer.mobile || "",
         customer_email: customer.email || "",
         customer_details: detailsOf(customer),
+        walk_in: false,
       });
       setPickedCustomerTier(customer.tier ? customer : null);
       // Their tier / personal discount, unless a discount was already typed
@@ -2436,26 +2447,52 @@ export default function BillingPage() {
     customerPickerByKeyboard.current = true;
   };
 
-  // Bottom row of the customer list: the name typed, or walk-in when nothing is
+  // Walk-in: a quick bill with no customer saved (no mobile, email or details)
+  const chooseWalkIn = () => {
+    setCustomerSearch("Walk-in");
+    setCustomerInfo({ customer_id: "", customer_name: "Walk-in", customer_mobile: "", customer_email: "", customer_details: {}, walk_in: true });
+    setShowCustomerSuggestions(false);
+    setSelectedCustomerStats(null);
+    setPickedCustomerTier(null);
+    setShowMoreDetails(false);
+    setDetailsTried(false);
+    setTimeout(() => document.querySelector('[data-testid="product-search"], [data-guide="bill-items"] input')?.focus(), 50);
+  };
+
+  // Bottom row of the customer list: a new customer by the name typed (their mobile
+  // comes next), or walk-in when nothing is typed
   const pickTypedCustomer = () => {
-    const name = customerSearch.trim() ? customerSearch : "Walk-in";
+    const name = customerSearch.trim();
+    if (!name || isWalkInName(name)) return chooseWalkIn();
     setCustomerSearch(name);
-    setCustomerInfo((prev) => ({ ...prev, customer_id: "", customer_name: name }));
+    setCustomerInfo((prev) => ({ ...prev, customer_id: "", customer_name: name, walk_in: false }));
     setShowCustomerSuggestions(false);
     setSelectedCustomerStats(null);
     setTimeout(() => document.querySelector('[data-testid="customer-mobile"]')?.focus(), 50);
   };
 
   const handleSubmitBill = async (force = false, checked = false, marginOk = false) => {
-    // The name is all a bill needs: the mobile is optional. A new name is saved as a
-    // customer with the bill, so next time it's picked from the list with its details
-    if (!String(customerInfo.customer_name || "").trim()) {
-      toast.error("Please select a customer", { description: "Pick one with ↑/↓ and Enter, or type a new name" });
+    // Who the bill is for: walk-in (no details), a customer picked from the list, or a
+    // new customer, who needs a name and a mobile; address and the rest stay optional
+    const walkIn = customerInfo.walk_in === true || (!customerInfo.customer_id && isWalkInName(customerInfo.customer_name));
+    if (!walkIn && !String(customerInfo.customer_name || "").trim()) {
+      toast.error("Pick a customer, or choose Walk-in", { description: "Pick one with ↑/↓ and Enter, type a new name, or use Walk-in for a quick bill" });
       openCustomerPicker();
       return;
     }
-    // Mobile, email and the optional details: empty is fine, wrong is not
-    const detailErrors = customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email });
+    if (walkIn && (isCredit || isAdvancePaid)) {
+      toast.error("Udhar and advance bills need a customer", { description: "Pick the customer, or add them with their mobile" });
+      openCustomerPicker();
+      return;
+    }
+    if (!walkIn && !customerInfo.customer_id && !validMobile(customerInfo.customer_mobile)) {
+      setDetailsTried(true);
+      toast.error(customerInfo.customer_mobile ? "Mobile must be 10 digits, starting 6-9" : "Enter the new customer's mobile", { description: "A new customer is saved with their name and mobile. Use Walk-in for a quick bill." });
+      document.querySelector('[data-testid="customer-mobile"]')?.focus();
+      return;
+    }
+    // Email and the optional details (and a picked customer's mobile): empty is fine, wrong is not
+    const detailErrors = walkIn ? {} : customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email });
     const firstDetailError = Object.entries(detailErrors)[0];
     if (firstDetailError) {
       setDetailsTried(true);
@@ -2520,11 +2557,15 @@ export default function BillingPage() {
     try {
       const response = await axios.post(`${API}/bills`, {
         prescription_id: prescription?.id || null,
-        customer_id: customerInfo.customer_id || null,
-        customer_name: String(customerInfo.customer_name).trim(),
-        customer_mobile: customerInfo.customer_mobile ? mobileDigits(customerInfo.customer_mobile) : "",
-        customer_email: customerInfo.customer_email ? String(customerInfo.customer_email).trim() : null,
-        customer_details: detailsPayload(customerInfo.customer_details),
+        ...(walkIn
+          ? { customer_id: null, customer_name: "Walk-in", customer_mobile: "", customer_email: null, customer_details: {}, walk_in: true }
+          : {
+              customer_id: customerInfo.customer_id || null,
+              customer_name: String(customerInfo.customer_name).trim(),
+              customer_mobile: customerInfo.customer_mobile ? mobileDigits(customerInfo.customer_mobile) : "",
+              customer_email: customerInfo.customer_email ? String(customerInfo.customer_email).trim() : null,
+              customer_details: detailsPayload(customerInfo.customer_details),
+            }),
         billing_date: billingDate,
         doctor: doctorName || null,
         // Payment reminder: the bill falls due this many days after the bill date
@@ -3010,10 +3051,21 @@ export default function BillingPage() {
       }
     }
 
-    // Optional, but checked when typed (same as a new bill)
-    const editErrors = customerDetailErrors({}, { mobile: editingBillData.customer_mobile, email: editingBillData.customer_email });
-    if (!String(editingBillData.customer_name || "").trim() || editErrors.mobile || editErrors.email) {
-      toast.error(editErrors.mobile || editErrors.email || "Please enter the customer's name", { description: "Mobile and email are optional: fix them or leave them empty" });
+    // Same rules as a new bill: walk-in needs nothing; a new customer typed in needs
+    // a name and a mobile; mobile and email are checked whenever they're filled
+    const editWalkIn = !editingBillData.customer_id && isWalkInName(editingBillData.customer_name);
+    const editNewCustomer = !editWalkIn && !editingBillData.customer_id;
+    const editErrors = editWalkIn ? {} : customerDetailErrors({}, { mobile: editingBillData.customer_mobile, email: editingBillData.customer_email });
+    if (!editWalkIn && !String(editingBillData.customer_name || "").trim()) {
+      toast.error("Pick a customer, or type Walk-in");
+      return;
+    }
+    if (editNewCustomer && !validMobile(editingBillData.customer_mobile)) {
+      toast.error(editingBillData.customer_mobile ? "Mobile must be 10 digits, starting 6-9" : "Enter the new customer's mobile", { description: "A new customer is saved with their name and mobile" });
+      return;
+    }
+    if (editErrors.mobile || editErrors.email) {
+      toast.error(editErrors.mobile || editErrors.email, { description: "Fix it or leave it empty" });
       return;
     }
 
@@ -3816,8 +3868,13 @@ export default function BillingPage() {
                   <span className="flex items-center gap-1">
                     Customer Name *
                     {pickedCustomerTier && pickedCustomerTier.id === customerInfo.customer_id && <TierBadge customer={pickedCustomerTier} noPinned />}
+                    {isWalkInInfo(customerInfo) && customerInfo.walk_in && (
+                      <span data-testid="walk-in-badge" className="rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 px-1.5 text-[9px] font-black uppercase tracking-wide">
+                        Quick bill
+                      </span>
+                    )}
                   </span>
-                  {customerInfo.customer_id && (
+                  {customerInfo.customer_id ? (
                     <Button
                       type="button"
                       variant="link"
@@ -3827,7 +3884,21 @@ export default function BillingPage() {
                     >
                       <Eye className="w-3 h-3" /> Profile
                     </Button>
-                  )}
+                  ) : !customerInfo.walk_in ? (
+                    // Walk-in: a quick bill with no customer details
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      data-testid="walk-in-button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={chooseWalkIn}
+                      title="Quick bill: no customer details are saved"
+                      className="h-auto p-0 text-primary font-bold text-[10px] flex items-center gap-1"
+                    >
+                      <UserCheck className="w-3 h-3" /> Walk-in
+                    </Button>
+                  ) : null}
                 </Label>
 <div className="relative">
                                 <Input
@@ -3840,6 +3911,7 @@ export default function BillingPage() {
                       ...prev,
                       customer_id: "",
                       customer_name: val,
+                      walk_in: false,
                     }));
                     setShowCustomerSuggestions(true);
                   }}
@@ -3852,16 +3924,9 @@ export default function BillingPage() {
                     if (e.key === "Tab" && !e.shiftKey) {
                       const value = e.target.value;
                       if (!value || value.trim() === "") {
+                        // Tab on an empty name: a walk-in quick bill
                         e.preventDefault();
-                        setCustomerSearch("Walk-in");
-                        setCustomerInfo((prev) => ({
-                          ...prev,
-                          customer_name: "Walk-in",
-                          customer_id: "",
-                        }));
-                        setTimeout(() => {
-                          document.querySelector('[data-testid="customer-mobile"]')?.focus();
-                        }, 50);
+                        chooseWalkIn();
                         return;
                       }
                     }
@@ -3931,19 +3996,30 @@ export default function BillingPage() {
                       onMouseDown={pickTypedCustomer}
                     >
                       <span className="flex items-center gap-1 min-w-0 truncate">
-                        <Plus className="w-3.5 h-3.5 shrink-0" /> {customerSearch ? `New Customer "${customerSearch}"` : "Walk-in customer"}
+                        {customerSearch.trim() && !isWalkInName(customerSearch) ? (
+                          <>
+                            <Plus className="w-3.5 h-3.5 shrink-0" /> New Customer "{customerSearch.trim()}"
+                            <span className="ml-1 font-semibold text-[10px] text-muted-foreground">· mobile next</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="w-3.5 h-3.5 shrink-0" /> Walk-in
+                            <span className="ml-1 font-semibold text-[10px] text-muted-foreground">· quick bill, no details</span>
+                          </>
+                        )}
                       </span>
                     </div>
                   </div>
                 )}
               </div>
 
-              <div className="space-y-1 w-[130px]">
+              <div className="space-y-1 w-[130px] relative">
                 <Label className="text-[11px] font-extrabold text-foreground/80">
-                  Mobile
+                  {newCustomerTyped ? "Mobile *" : "Mobile"}
                 </Label>
                 <Input
-                  placeholder="Optional"
+                  placeholder={billWalkIn ? "Not needed" : newCustomerTyped ? "10-digit mobile" : "Optional"}
+                  disabled={billWalkIn}
                   value={customerInfo.customer_mobile || ""}
                   onChange={(e) =>
                     setCustomerInfo({
@@ -3956,16 +4032,17 @@ export default function BillingPage() {
                   className={`h-9 text-xs font-semibold rounded-xl border-border bg-background text-foreground shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:border-primary ${shownDetailErrors.mobile ? "border-red-500" : ""}`}
                   data-testid="customer-mobile"
                 />
-                {shownDetailErrors.mobile && <p className="text-[10px] font-semibold text-red-500 leading-tight">{shownDetailErrors.mobile}</p>}
+                {shownDetailErrors.mobile && <p className="absolute left-0 top-full mt-0.5 w-max max-w-[220px] text-[10px] font-semibold text-red-500 leading-tight">{shownDetailErrors.mobile}</p>}
               </div>
 
-              <div className="space-y-1 w-[150px]">
+              <div className="space-y-1 w-[150px] relative">
                 <Label className="text-[11px] font-extrabold text-foreground/80">
                   Email
                 </Label>
                 <Input
                   type="email"
-                  placeholder="Optional"
+                  placeholder={billWalkIn ? "Not needed" : "Optional"}
+                  disabled={billWalkIn}
                   value={customerInfo.customer_email || ""}
                   onChange={(e) =>
                     setCustomerInfo({
@@ -3976,7 +4053,7 @@ export default function BillingPage() {
                   className={`h-9 text-xs font-semibold rounded-xl border-border bg-background text-foreground shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:border-primary ${shownDetailErrors.email ? "border-red-500" : ""}`}
                   data-testid="customer-email"
                 />
-                {shownDetailErrors.email && <p className="text-[10px] font-semibold text-red-500 leading-tight">{shownDetailErrors.email}</p>}
+                {shownDetailErrors.email && <p className="absolute left-0 top-full mt-0.5 w-max max-w-[220px] text-[10px] font-semibold text-red-500 leading-tight">{shownDetailErrors.email}</p>}
               </div>
 
               <div className="space-y-1 w-[140px] max-md:w-full relative">
@@ -4062,8 +4139,8 @@ export default function BillingPage() {
                 )}
               </div>
 
-              {/* Address, city, pincode... (optional), saved on the customer */}
-              <Button
+              {/* Address, city, pincode... (optional), saved on the customer; none for walk-in */}
+              {!billWalkIn && <Button
                 type="button"
                 variant="outline"
                 data-testid="customer-more-toggle"
@@ -4075,7 +4152,7 @@ export default function BillingPage() {
                 {!showMoreDetails && filledCount(customerInfo.customer_details) > 0 && (
                   <span className="ml-0.5 rounded-full bg-primary/10 text-primary px-1.5 text-[10px] font-black">{filledCount(customerInfo.customer_details)}</span>
                 )}
-              </Button>
+              </Button>}
             </div>
 
             {/* Right: Customer Stats + Units / Total Summary Pill + Close */}
@@ -4130,7 +4207,7 @@ export default function BillingPage() {
             </div>
           </div>
 
-            {showMoreDetails && (
+            {showMoreDetails && !billWalkIn && (
               <CustomerMoreDetails
                 details={customerInfo.customer_details || {}}
                 onChange={(customer_details) => setCustomerInfo((prev) => ({ ...prev, customer_details }))}

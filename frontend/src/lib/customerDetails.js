@@ -7,6 +7,13 @@ export const GENDERS = ["Male", "Female", "Other"];
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 const blank = (v) => v === undefined || v === null || String(v).trim() === "";
+
+// Walk-in (quick billing, no customer saved): "Walk-in", "walkin", "Walk-in Customer"
+export const isWalkInName = (name) => /^walk[\s-]?in(\s+customer)?$/i.test(String(name || "").trim());
+// A bill's customer block is walk-in when marked so, or has no name and no customer picked
+export const isWalkInInfo = (info = {}) => !info.customer_id && (info.walk_in === true || blank(info.customer_name) || isWalkInName(info.customer_name));
+// A new customer needs this: 10 digits starting 6-9 (+91 or a leading 0 allowed)
+export const validMobile = (v) => /^[6-9]\d{9}$/.test(mobileDigits(v));
 export const todayYmd = () => new Date().toISOString().slice(0, 10);
 
 // The digits of an Indian mobile as typed with spaces, dashes or +91
