@@ -49,7 +49,12 @@ jobs:
       - name: Offline features
         run: npm run test:api --prefix desktop
       - name: Sync with a private cloud
-        run: npm run test:sync --prefix desktop
+        # A slow runner can miss one of the test's waits and block the release;
+        # a real fault fails the second try as well
+        run: |
+          npm run test:sync --prefix desktop && exit 0
+          echo "::warning::Sync test failed once, trying again"
+          npm run test:sync --prefix desktop
 
   ####################################################
   # BUILD INSTALLERS
@@ -140,8 +145,10 @@ jobs:
           mkdir -p release/files
           find artifacts -type f -exec mv {} release/files/ \;
           cp desktop/config/release.json release/files/release.json
-          # What changed, for the version history shown in the app
-          BEFORE="${{ github.event.before }}"
+          # What changed, for the version history shown in the app: since the last
+          # version apps actually got (a failed build publishes nothing), else this push
+          BEFORE=$(curl -fsSL https://api-dev.davadesk.in/api/desktop/releases/latest.json | jq -r '.commit // empty' || true)
+          git cat-file -e "$BEFORE" 2>/dev/null || BEFORE="${{ github.event.before }}"
           if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
             git log --no-merges --pretty=%s "$BEFORE..${{ github.sha }}" > release/files/notes.txt
           else

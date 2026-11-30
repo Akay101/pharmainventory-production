@@ -36,6 +36,48 @@ const escapeRegex = (str) => {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
+// A mobile a customer can be recognised by: ten digits, not a filler like 0000000000
+const realMobile = (mobile) => {
+  const digits = String(mobile || "").replace(/\D/g, "").slice(-10);
+  return digits.length === 10 && !/^0+$/.test(digits) ? digits : null;
+};
+
+// The customer a bill typed by name (no one picked from the list) belongs to. The
+// mobile is optional: a real one finds the customer first, else the same name does
+// (any capitals), else a new customer is saved so the list offers them next time.
+// A customer saved without a mobile gets the one this bill brings.
+async function customerForBill(db, pharmacyId, { name, mobile, email }) {
+  const cleanName = String(name || "").trim();
+  const digits = realMobile(mobile);
+  let found = null;
+  if (digits) {
+    found = await db.collection("customers").findOne({ pharmacy_id: pharmacyId, mobile: { $regex: `${digits}$` } });
+  }
+  if (!found && cleanName) {
+    found = await db.collection("customers").findOne({ pharmacy_id: pharmacyId, name: { $regex: `^${escapeRegex(cleanName)}$`, $options: "i" } });
+    // Same name but another mobile: a different person
+    if (found && digits && realMobile(found.mobile) && realMobile(found.mobile) !== digits) found = null;
+  }
+  if (found) {
+    if (digits && !realMobile(found.mobile)) {
+      await db.collection("customers").updateOne({ id: found.id, pharmacy_id: pharmacyId }, { $set: { mobile: String(mobile).trim() } });
+    }
+    return found.id;
+  }
+  if (!cleanName) return null;
+  const id = uuidv4();
+  await db.collection("customers").insertOne({
+    id,
+    pharmacy_id: pharmacyId,
+    name: cleanName,
+    mobile: digits ? String(mobile).trim() : null,
+    email: email || null,
+    total_debt: 0,
+    created_at: new Date().toISOString(),
+  });
+  return id;
+}
+
 // Generate bill number
 const generateBillNo = () => {
   // Timestamp in IST (servers run in UTC), e.g. BILL-20261022143005
@@ -812,27 +854,7 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
     // Handle customer
     let finalCustomerId = customer_id;
     if (!customer_id && customer_name) {
-      const existingCustomer = await db.collection("customers").findOne({
-        pharmacy_id: req.user.pharmacy_id,
-        $or: [{ name: customer_name }, { mobile: customer_mobile }].filter(
-          (c) => c.name || c.mobile
-        ),
-      });
-
-      if (existingCustomer) {
-        finalCustomerId = existingCustomer.id;
-      } else {
-        finalCustomerId = uuidv4();
-        await db.collection("customers").insertOne({
-          id: finalCustomerId,
-          pharmacy_id: req.user.pharmacy_id,
-          name: customer_name,
-          mobile: customer_mobile || null,
-          email: customer_email || null,
-          total_debt: 0,
-          created_at: new Date().toISOString(),
-        });
-      }
+      finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
 
     // Calculate final customer debt and advance increments
@@ -1243,28 +1265,7 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
     let finalCustomerId = customer_id;
 
     if (!customer_id && customer_name) {
-      const existingCustomer = await db.collection("customers").findOne({
-        pharmacy_id: req.user.pharmacy_id,
-        $or: [{ name: customer_name }, { mobile: customer_mobile }].filter(
-          (c) => c.name || c.mobile
-        ),
-      });
-
-      if (existingCustomer) {
-        finalCustomerId = existingCustomer.id;
-      } else {
-        finalCustomerId = uuidv4();
-
-        await db.collection("customers").insertOne({
-          id: finalCustomerId,
-          pharmacy_id: req.user.pharmacy_id,
-          name: customer_name,
-          mobile: customer_mobile || null,
-          email: customer_email || null,
-          total_debt: 0,
-          created_at: new Date().toISOString(),
-        });
-      }
+      finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
 
     /* ---------------- Adjust customer debt and advance ---------------- */

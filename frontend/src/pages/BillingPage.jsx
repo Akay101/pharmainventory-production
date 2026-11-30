@@ -749,7 +749,7 @@ export default function BillingPage() {
             ...prev,
             customer_id: customerDetails.customer_id || null,
             customer_name: customerDetails.customer_name,
-            customer_mobile: customerDetails.customer_mobile || "0000000000",
+            customer_mobile: customerDetails.customer_mobile || "",
             customer_email: customerDetails.customer_email || "",
           }));
         }
@@ -2208,14 +2208,14 @@ export default function BillingPage() {
         ...editingBillData,
         customer_id: customer.id,
         customer_name: customer.name,
-        customer_mobile: customer.mobile,
+        customer_mobile: customer.mobile || "",
         customer_email: customer.email || "",
       });
     } else {
       setCustomerInfo({
         customer_id: customer.id,
         customer_name: customer.name,
-        customer_mobile: customer.mobile,
+        customer_mobile: customer.mobile || "",
         customer_email: customer.email || "",
       });
       setPickedCustomerTier(customer.tier ? customer : null);
@@ -2391,14 +2391,7 @@ export default function BillingPage() {
               customer_name: defaultValue,
             }));
             break;
-          case "customer_mobile":
-            defaultValue = "0000000000";
-            e.preventDefault();
-            setCustomerInfo((prev) => ({
-              ...prev,
-              customer_mobile: defaultValue,
-            }));
-            break;
+          // An empty mobile stays empty (it's optional): Tab just moves on
           default:
             return;
         }
@@ -2444,14 +2437,11 @@ export default function BillingPage() {
   };
 
   const handleSubmitBill = async (force = false, checked = false, marginOk = false) => {
-    if (!customerInfo.customer_name) {
+    // The name is all a bill needs: the mobile is optional. A new name is saved as a
+    // customer with the bill, so next time it's picked from the list with its details
+    if (!String(customerInfo.customer_name || "").trim()) {
       toast.error("Please select a customer", { description: "Pick one with ↑/↓ and Enter, or type a new name" });
       openCustomerPicker();
-      return;
-    }
-    if (!customerInfo.customer_mobile) {
-      toast.error("Please enter the customer's mobile");
-      document.querySelector('[data-testid="customer-mobile"]')?.focus();
       return;
     }
 
@@ -3919,11 +3909,11 @@ export default function BillingPage() {
 
               <div className="space-y-1 w-[130px]">
                 <Label className="text-[11px] font-extrabold text-foreground/80">
-                  Mobile *
+                  Mobile
                 </Label>
                 <Input
-                  placeholder="9876543210"
-                  value={customerInfo.customer_mobile}
+                  placeholder="Optional"
+                  value={customerInfo.customer_mobile || ""}
                   onChange={(e) =>
                     setCustomerInfo({
                       ...customerInfo,
@@ -5269,10 +5259,10 @@ export default function BillingPage() {
 
               <div className="space-y-1 w-[130px]">
                 <Label className="text-[11px] font-extrabold text-foreground/80">
-                  Mobile *
+                  Mobile
                 </Label>
                 <Input
-                  placeholder="Mobile number"
+                  placeholder="Optional"
                   value={editingBillData.customer_mobile || ""}
                   onChange={(e) =>
                     setEditingBillData({
