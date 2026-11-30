@@ -1,0 +1,57 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "guide-tours-frontend",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/pharmalogy-tours/frontend && REACT_APP_BACKEND_URL=http://localhost:8094 PORT=3094 BROWSER=none WDS_SOCKET_PORT=3094 npx craco start"
+      ],
+      "port": 3094
+    },
+    {
+      "name": "davadesk-landing",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/DavaDesk-Landing-Page && npx vite --port 5174 --strictPort"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "restyle-backend",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/-Users-abcom-Documents-pharmalogy-app/90f66da3-903e-4259-b1f2-315f17a45cbb/scratchpad/run-backend.sh"
+      ],
+      "port": 8095
+    },
+    {
+      "name": "restyle-frontend",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/pharmalogy-restyle/frontend && REACT_APP_BACKEND_URL=http://localhost:8095 PORT=3095 BROWSER=none WDS_SOCKET_PORT=3095 npx craco start"
+      ],
+      "port": 3095
+    },
+    {
+      "name": "app-backend-8096",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/-Users-abcom-Documents-pharmalogy-app/688d641b-d969-4214-9250-a9019558edc3/scratchpad/run-backend.sh"
+      ],
+      "port": 8096
+    },
+    {
+      "name": "app-frontend-3096",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/pharmalogy-app/frontend && REACT_APP_BACKEND_URL=http://localhost:8096 PORT=3096 BROWSER=none WDS_SOCKET_PORT=3096 npx craco start"
+      ],
+      "port": 3096
+    }
+  ]
+}
