@@ -276,7 +276,16 @@ const generateBillPDF = async (bill, pharmacy, options = {}) => {
               address: pharmacy?.location || "",
               lines: [["Ph", pharmacy?.contact], ["GSTIN", pharmacy?.gst_no], ["D.L.", pharmacy?.license_no || pharmacy?.drug_license_no]],
             },
-            party: { heading: "BILLED TO", name: bill.customer_name || "Walk-in", lines: [customer?.address, customer?.mobile || bill.customer_mobile] },
+            party: {
+              heading: "BILLED TO",
+              name: bill.customer_name || "Walk-in",
+              lines: [
+                customer?.address,
+                [customer?.city, customer?.pincode].filter(Boolean).join(" - "),
+                customer?.mobile || bill.customer_mobile,
+                customer?.gstin ? `GSTIN: ${customer.gstin}` : null,
+              ],
+            },
             meta: [
               ["Payment", paymentLabel, balance <= 0.004 ? "good" : "bad"],
               ["Doctor", bill.doctor],

@@ -19,6 +19,7 @@ const { parseMargin } = require("../utils/margin");
 const multer = require("multer");
 const prescriptions = require("../services/prescriptions");
 const { scheduleLines } = require("../utils/scheduleH1");
+const { cleanCustomerDetails, firstError } = require("../utils/customerDetails");
 const prescriptionUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: prescriptions.MAX_BYTES } });
 const { requireSubscription } = require("../middleware/subscription");
 const { catalogLimiter, GLOBAL_PAGE_SIZE, GLOBAL_MAX_PAGES, MIN_GLOBAL_QUERY } = require("../middleware/security");
@@ -34,6 +35,105 @@ const hasReturns = (bill) => !!bill?.has_returns || (bill?.sales_returns || []).
 const escapeRegex = (str) => {
   if (!str) return "";
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+// A mobile a customer can be recognised by: ten digits, not a filler like 0000000000
+const realMobile = (mobile) => {
+  const digits = String(mobile || "").replace(/\D/g, "").slice(-10);
+  return digits.length === 10 && !/^0+$/.test(digits) ? digits : null;
+};
+
+// Walk-in (quick billing): no customer is saved or linked. Sent as walk_in, or as
+// no name / "Walk-in" with no customer picked.
+const WALK_IN_RE = /^walk[\s-]?in(\s+customer)?$/i;
+const isWalkIn = (body) => {
+  if (body?.customer_id) return false;
+  const name = String(body?.customer_name || "").trim();
+  return body?.walk_in === true || !name || WALK_IN_RE.test(name);
+};
+// A mobile a new customer can be saved with: 10 digits starting 6-9 (+91 or 0 allowed)
+const newCustomerMobile = (mobile) => {
+  let d = String(mobile || "").replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  return /^[6-9]\d{9}$/.test(d) ? d : null;
+};
+
+// The customer already on file for a name typed on a bill: a real mobile finds
+// them first, else the same name (any capitals) unless it has another mobile
+async function findCustomer(db, pharmacyId, { name, mobile }) {
+  const cleanName = String(name || "").trim();
+  const digits = realMobile(mobile);
+  let found = null;
+  if (digits) {
+    found = await db.collection("customers").findOne({ pharmacy_id: pharmacyId, mobile: { $regex: `${digits}$` } });
+  }
+  if (!found && cleanName) {
+    found = await db.collection("customers").findOne({ pharmacy_id: pharmacyId, name: { $regex: `^${escapeRegex(cleanName)}$`, $options: "i" } });
+    // Same name but another mobile: a different person
+    if (found && digits && realMobile(found.mobile) && realMobile(found.mobile) !== digits) found = null;
+  }
+  return found;
+}
+
+// Checked before anything is saved: walk-in bills can't run on udhar or advance
+// (there's no one to owe it), and a new customer needs their mobile
+async function billCustomerRule(db, pharmacyId, body) {
+  const on = (v) => v === true || v === "true";
+  if (isWalkIn(body)) {
+    if (on(body.is_credit) || on(body.is_advance_paid)) {
+      return { detail: "Udhar and advance bills need a customer: pick one, or add them with their mobile", code: "CUSTOMER_NEEDED" };
+    }
+    return null;
+  }
+  if (body.customer_id) return null;
+  if (await findCustomer(db, pharmacyId, { name: body.customer_name, mobile: body.customer_mobile })) return null;
+  if (!newCustomerMobile(body.customer_mobile)) {
+    return { detail: "Enter the new customer's 10-digit mobile, or bill as walk-in", code: "CUSTOMER_MOBILE" };
+  }
+  return null;
+}
+
+// The customer a bill typed by name (no one picked from the list) belongs to: the
+// one on file (findCustomer), else a new customer saved with the bill so the list
+// offers them next time. A customer saved without a mobile gets the one this bill brings.
+async function customerForBill(db, pharmacyId, { name, mobile, email }) {
+  const cleanName = String(name || "").trim();
+  const digits = realMobile(mobile);
+  const found = await findCustomer(db, pharmacyId, { name, mobile });
+  if (found) {
+    if (digits && !realMobile(found.mobile)) {
+      await db.collection("customers").updateOne({ id: found.id, pharmacy_id: pharmacyId }, { $set: { mobile: String(mobile).trim() } });
+    }
+    return found.id;
+  }
+  if (!cleanName) return null;
+  const id = uuidv4();
+  await db.collection("customers").insertOne({
+    id,
+    pharmacy_id: pharmacyId,
+    name: cleanName,
+    mobile: newCustomerMobile(mobile) || (digits ? String(mobile).trim() : null),
+    email: email || null,
+    total_debt: 0,
+    created_at: new Date().toISOString(),
+  });
+  return id;
+}
+
+// Address, city, pincode... typed on the bill go onto the customer. Only what was
+// filled in: a blank field on the bill never wipes what the customer list holds.
+async function saveCustomerDetails(db, pharmacyId, customerId, details) {
+  const set = Object.fromEntries(Object.entries(details || {}).filter(([, v]) => v !== null && v !== undefined));
+  if (!customerId || !Object.keys(set).length) return;
+  await db.collection("customers").updateOne({ id: customerId, pharmacy_id: pharmacyId }, { $set: set });
+}
+
+// The bill's customer_details, checked before anything is saved: 400 if wrong
+const billCustomerDetails = (body) => {
+  const { details, errors } = cleanCustomerDetails(body?.customer_details);
+  const error = firstError(errors);
+  return error ? { error: { detail: error, code: "CUSTOMER_DETAILS", errors } } : { details };
 };
 
 // Generate bill number
@@ -709,6 +809,11 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
   try {
     const rule = checkBill(req.access, req.body);
     if (rule) return res.status(rule.status).json(rule.body);
+    const extra = billCustomerDetails(req.body);
+    if (extra.error) return res.status(400).json(extra.error);
+    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body);
+    if (customerRule) return res.status(400).json(customerRule);
+    const walkIn = isWalkIn(req.body);
     const {
       customer_id,
       customer_name,
@@ -811,29 +916,10 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
 
     // Handle customer
     let finalCustomerId = customer_id;
-    if (!customer_id && customer_name) {
-      const existingCustomer = await db.collection("customers").findOne({
-        pharmacy_id: req.user.pharmacy_id,
-        $or: [{ name: customer_name }, { mobile: customer_mobile }].filter(
-          (c) => c.name || c.mobile
-        ),
-      });
-
-      if (existingCustomer) {
-        finalCustomerId = existingCustomer.id;
-      } else {
-        finalCustomerId = uuidv4();
-        await db.collection("customers").insertOne({
-          id: finalCustomerId,
-          pharmacy_id: req.user.pharmacy_id,
-          name: customer_name,
-          mobile: customer_mobile || null,
-          email: customer_email || null,
-          total_debt: 0,
-          created_at: new Date().toISOString(),
-        });
-      }
+    if (!customer_id && customer_name && !walkIn) {
+      finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
+    await saveCustomerDetails(db, req.user.pharmacy_id, finalCustomerId, extra.details);
 
     // Calculate final customer debt and advance increments
     let activeDebt = 0;
@@ -1083,6 +1169,11 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
       const rule = checkBill(req.access, req.body, stored);
       if (rule) return res.status(rule.status).json(rule.body);
     }
+    const extra = billCustomerDetails(req.body);
+    if (extra.error) return res.status(400).json(extra.error);
+    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body);
+    if (customerRule) return res.status(400).json(customerRule);
+    const walkIn = isWalkIn(req.body);
     const {
       customer_id,
       customer_name,
@@ -1242,30 +1333,10 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
 
     let finalCustomerId = customer_id;
 
-    if (!customer_id && customer_name) {
-      const existingCustomer = await db.collection("customers").findOne({
-        pharmacy_id: req.user.pharmacy_id,
-        $or: [{ name: customer_name }, { mobile: customer_mobile }].filter(
-          (c) => c.name || c.mobile
-        ),
-      });
-
-      if (existingCustomer) {
-        finalCustomerId = existingCustomer.id;
-      } else {
-        finalCustomerId = uuidv4();
-
-        await db.collection("customers").insertOne({
-          id: finalCustomerId,
-          pharmacy_id: req.user.pharmacy_id,
-          name: customer_name,
-          mobile: customer_mobile || null,
-          email: customer_email || null,
-          total_debt: 0,
-          created_at: new Date().toISOString(),
-        });
-      }
+    if (!customer_id && customer_name && !walkIn) {
+      finalCustomerId = await customerForBill(db, req.user.pharmacy_id, { name: customer_name, mobile: customer_mobile, email: customer_email });
     }
+    await saveCustomerDetails(db, req.user.pharmacy_id, finalCustomerId, extra.details);
 
     /* ---------------- Adjust customer debt and advance ---------------- */
 

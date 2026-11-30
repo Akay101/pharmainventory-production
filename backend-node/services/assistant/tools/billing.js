@@ -261,6 +261,14 @@ const tools = [
       const subtotal = draft.items.reduce((s, i) => s + i.total, 0);
       draft.total = round2(subtotal * (1 - (draft.bill_discount_percent || 0) / 100));
       draft.warnings = [];
+      // A new customer is saved only with a mobile; walk-in bills save no customer
+      const mobileDigits = String(draft.customer.mobile || "").replace(/\D/g, "").slice(-10);
+      if (draft.customer.is_new && !/^[6-9]\d{9}$/.test(mobileDigits)) {
+        draft.warnings.push(`${draft.customer.name} is a new customer: their 10-digit mobile is needed to save the bill (or bill it as walk-in)`);
+      }
+      if (!draft.customer.id && !draft.customer.is_new && draft.payment_mode === "Credit") {
+        draft.warnings.push("Credit (udhar) needs a customer: name the customer with their mobile");
+      }
       // Schedule H1: the prescription is needed; attached on the Billing page now or later
       draft.schedule_h1_items = await h1Lines(ctx.db, ctx.pharmacyId, draft.items);
       if (draft.schedule_h1_items.length) {
