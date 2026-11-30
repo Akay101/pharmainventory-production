@@ -47,7 +47,7 @@ import { AGENT_META, assistantApi, streamTurn } from "../components/assistant/as
 import { ChoicesBlock, ConfirmBlock, DraftBlock, NoticeBlock, PickerBlock, QrBlock, ResultBlock, StatsBlock, TableBlock } from "../components/assistant/Blocks";
 import ChartBlock from "../components/assistant/ChartBlock";
 import ParticleOrb from "../components/assistant/ParticleOrb";
-import AssistantFace from "../components/assistant/AssistantFace";
+import RxBuddy from "../components/mascot/RxBuddy";
 import { caretPoint } from "../components/motion/useLookAt";
 import { ComposerHint, CreditsBlock, CreditsPill, CreditsSheet, EngineNote, EngineSwitch, UsageChip, useCredits } from "../components/assistant/Credits";
 import { useVoiceInput } from "../components/assistant/useVoice";
@@ -122,7 +122,7 @@ function AgentChip({ agent, label }) {
 function ThinkingLine({ text }) {
   return (
     <div className="flex items-center gap-2 py-0.5" role="status" aria-live="polite">
-      <AssistantFace size={26} mood="thinking" interactive={false} />
+      <RxBuddy variant="ai" size={22} mood="loading" interactive={false} dozeAfter={0} />
       <span className="text-sm font-medium ai-shimmer-text">{text || "Thinking…"}</span>
     </div>
   );
@@ -793,12 +793,14 @@ export default function AssistantPage() {
               </div>
             ) : empty ? (
               <div className="flex flex-col items-center pt-6 text-center sm:pt-14">
-                <AssistantFace
-                  size={104}
-                  mood={composerFocused ? "listening" : undefined}
+                {/* DavaDesk AI: the Rx bottle in its AI colours; reads along while you type */}
+                <RxBuddy
+                  variant="ai"
+                  size={84}
+                  mood={composerFocused ? "email" : "idle"}
                   lookTarget={() => caretPoint(inputRef.current)}
                   onClick={() => inputRef.current?.focus()}
-                  title="Say hi to DavaDesk AI"
+                  className="mt-6"
                 />
                 <span className="eyebrow mt-6">DavaDesk AI</span>
                 <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">

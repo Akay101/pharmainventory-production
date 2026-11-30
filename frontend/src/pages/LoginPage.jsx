@@ -251,7 +251,7 @@ export default function LoginPage() {
                 DavaDesk
               </span>
               <span className="text-xs font-semibold text-muted-foreground">
-                Smart Pharmacy Software
+                Pharmacy Management Simplified
               </span>
             </div>
           </div>

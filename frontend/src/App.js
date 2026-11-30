@@ -366,8 +366,9 @@ const AuthProvider = ({ children }) => {
     }
     fetchSettings();
     authChannel?.postMessage("login");
-    // The logo film plays while the dashboard loads underneath
-    playIntro();
+    // The brand intro plays while the dashboard loads underneath; with the
+    // pharmacy's own logo it flips to their logo and name at the end
+    playIntro(data.pharmacy || null);
     return data.user;
   };
 

@@ -80,9 +80,11 @@ export function useBlink(enabled = true) {
 }
 
 // No pointer or key activity for `ms`: true (for a dozing face)
+// ms 0 = never dozes
 export function useIdle(ms = 15000) {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
+    if (!ms) return undefined;
     let t;
     const wake = () => {
       setIdle(false);

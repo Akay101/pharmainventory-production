@@ -494,7 +494,7 @@ export default function DashboardLayout() {
                 <div onClick={(e) => e.stopPropagation()} className="min-w-0">
                 <PharmacySwitcher>
                 <div className="flex flex-col min-w-0 max-w-[160px] max-md:max-w-[140px] 2xl:max-w-[220px]">
-                  <span className="font-black text-sm tracking-tight text-foreground group-hover:text-orange-500 transition-colors leading-tight truncate">
+                  <span data-brand-name className="font-black text-sm tracking-tight text-foreground group-hover:text-orange-500 transition-colors leading-tight truncate">
                     {pharmacy?.name || "DavaDesk"}
                   </span>
                   <span className="text-[10px] text-orange-600 dark:text-orange-400 font-extrabold flex items-center gap-1 truncate">

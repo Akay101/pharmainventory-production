@@ -1,6 +1,6 @@
-import { useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useTransform } from "framer-motion";
-import { useBlink, useLookAt, prefersReducedMotion } from "../motion/useLookAt";
+import { useBlink, useIdle, useLookAt, prefersReducedMotion } from "../motion/useLookAt";
 
 // The Rx bottle from the DavaDesk mark, as the sign-in companion. Its eyes follow
 // the pointer (or the caret while the email is typed), the cap slides down over
@@ -9,8 +9,17 @@ import { useBlink, useLookAt, prefersReducedMotion } from "../motion/useLookAt";
 // and pops its cap with confetti on success.
 //
 // mood: idle | email | happy | doubt | password | peek | loading | error | locked | success
+// (sleepy comes by itself after `dozeAfter` ms without any pointer or key activity)
+//
+// variant "ai" is the same character as DavaDesk AI: a violet-to-pink bottle with
+// a sparkle label, a shimmer and orbiting sparks while it thinks (mood loading).
 const ORANGE = "#F97316";
 const ORANGE_DEEP = "#EA580C";
+
+const PALETTE = {
+  rx: { cap: ["#FB923C", ORANGE_DEEP], label: [ORANGE, "#FB923C", "#FB923C"], glass: ["#FFFBF5", "#FDEBD3"], neck: "#FED7AA", stroke: "#FDBA74", ridge: "#C2410C", cheek: "#FB923C", z: "fill-amber-500" },
+  ai: { cap: ["#A78BFA", "#6366F1"], label: ["#7C3AED", "#DB2777", "#F97316"], glass: ["#F7F5FF", "#FCE7F3"], neck: "#DDD6FE", stroke: "#C4B5FD", ridge: "#4C1D95", cheek: "#F472B6", z: "fill-violet-500" },
+};
 
 const CONFETTI = Array.from({ length: 14 }, (_, i) => {
   const a = (-90 + (i - 6.5) * 13) * (Math.PI / 180);
@@ -39,7 +48,7 @@ function Eye({ cx, look, closed, mood, side }) {
   if (mood === "success" || mood === "happy") {
     return <path d={`M ${cx - 6} 69 Q ${cx} 59 ${cx + 6} 69`} fill="none" stroke="#1c1917" strokeWidth="3.2" strokeLinecap="round" />;
   }
-  if (mood === "locked") {
+  if (mood === "locked" || mood === "sleepy") {
     return <path d={`M ${cx - 6} 67 Q ${cx} 71 ${cx + 6} 67`} fill="none" stroke="#1c1917" strokeWidth="3" strokeLinecap="round" />;
   }
   // doubt: one brow up, eyes a little narrower
@@ -71,6 +80,7 @@ function Mouth({ mood }) {
     loading: "M 57 82 Q 60 86 63 82 Q 60 79 57 82",
     error: "M 51 86 Q 60 78 69 86",
     locked: "M 55 83 L 65 83",
+    sleepy: "M 57 83 Q 60 87 63 83 Q 60 80 57 83",
     success: "M 48 79 Q 60 93 72 79 Z",
   }[mood] || "M 52 81 Q 60 87 68 81";
   // Shapes differ between moods, so each mouth fades in rather than morphing
@@ -97,10 +107,23 @@ const BUBBLE_TONE = {
   doubt: "border-amber-500/30 bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
 };
 
-export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96, className = "" }) {
+export default function RxBuddy({ mood: moodProp = "idle", message: messageProp, lookTarget, size = 96, className = "", variant = "rx", dozeAfter = 20000, interactive = true, onClick }) {
   const ref = useRef(null);
   const reduced = prefersReducedMotion();
-  const eyesOpen = !["password", "error", "success", "happy", "locked"].includes(mood);
+  const uid = useId().replace(/:/g, "");
+  const pal = PALETTE[variant] || PALETTE.rx;
+  const idle = useIdle(dozeAfter);
+  // poke it: a happy hop
+  const [poked, setPoked] = useState(false);
+  useEffect(() => {
+    if (!poked) return undefined;
+    const t = setTimeout(() => setPoked(false), 1100);
+    return () => clearTimeout(t);
+  }, [poked]);
+  // nobody around: it dozes off (only from a calm mood, never mid-sign-in)
+  const mood = poked ? "happy" : idle && ["idle", "doubt", "happy"].includes(moodProp) ? "sleepy" : moodProp;
+  const message = mood === "sleepy" ? (messageProp ? "Zzz… I'll wake up when you're back." : null) : messageProp;
+  const eyesOpen = !["password", "error", "success", "happy", "locked", "sleepy"].includes(mood);
   const blink = useBlink(eyesOpen && !reduced);
   const look = useLookAt(ref, { target: mood === "email" ? lookTarget : undefined });
 
@@ -119,17 +142,36 @@ export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96,
         : mood === "success"
           ? { y: [0, -16, 0, -6, 0], rotate: 0, x: 0 }
           : mood === "happy"
-            ? { y: [0, -5, 0], rotate: 0, x: 0 }
-            : { y: [0, -2.5, 0], rotate: 0, x: 0 };
+            ? { y: [0, -7, 0, -3, 0], rotate: 0, x: 0 }
+            : mood === "sleepy"
+              ? { scaleY: [1, 0.965, 1], y: 1, rotate: -4, x: 0 }
+              : { y: [0, -2.5, 0], rotate: 0, x: 0 };
+  // waking up straightens it again (scaleY/rotate are otherwise left where sleep put them)
+  const bodyAnim = reduced || mood === "sleepy" ? body : { scaleY: 1, rotate: 0, ...body };
   const bodyTransition =
     mood === "loading"
       ? { duration: 0.55, repeat: Infinity, ease: "easeInOut" }
+      : mood === "sleepy"
+        ? { scaleY: { duration: 3.6, repeat: Infinity, ease: "easeInOut" }, rotate: { duration: 0.8 } }
       : mood === "idle" || mood === "email" || mood === "password" || mood === "peek" || mood === "doubt"
         ? { y: { duration: 2.8, repeat: Infinity, ease: "easeInOut" } }
         : { duration: mood === "error" ? 0.5 : 0.7, ease: "easeOut" };
 
   return (
-    <div className={`relative flex items-end gap-2 ${className}`} data-testid="rx-buddy" data-mood={mood}>
+    <div
+      className={`relative flex items-end gap-2 ${interactive ? "cursor-pointer" : ""} ${className}`}
+      data-testid="rx-buddy"
+      data-mood={mood}
+      data-variant={variant}
+      onClick={
+        interactive
+          ? (e) => {
+              setPoked(true);
+              onClick?.(e);
+            }
+          : undefined
+      }
+    >
       <AnimatePresence mode="popLayout">
         {message && (
           <motion.div
@@ -151,18 +193,22 @@ export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96,
       <div ref={ref} className="relative shrink-0" style={{ width: size, height: size * 1.25 }}>
         <svg viewBox="0 0 120 150" className="h-full w-full overflow-visible" aria-hidden>
           <defs>
-            <linearGradient id="rxb-cap" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#FB923C" />
-              <stop offset="1" stopColor={ORANGE_DEEP} />
+            <linearGradient id={`${uid}-cap`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor={pal.cap[0]} />
+              <stop offset="1" stopColor={pal.cap[1]} />
             </linearGradient>
-            <linearGradient id="rxb-label" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor={ORANGE} />
-              <stop offset="1" stopColor="#FB923C" />
+            <linearGradient id={`${uid}-label`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopColor={pal.label[0]} />
+              <stop offset="0.55" stopColor={pal.label[1]} />
+              <stop offset="1" stopColor={pal.label[2]} />
             </linearGradient>
-            <linearGradient id="rxb-glass" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#FFFBF5" />
-              <stop offset="1" stopColor="#FDEBD3" />
+            <linearGradient id={`${uid}-glass`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor={pal.glass[0]} />
+              <stop offset="1" stopColor={pal.glass[1]} />
             </linearGradient>
+            <clipPath id={`${uid}-body`}>
+              <rect x="16" y="42" width="88" height="98" rx="20" />
+            </clipPath>
           </defs>
 
           {/* floor shadow */}
@@ -177,32 +223,62 @@ export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96,
             style={{ originX: "60px" }}
           />
 
-          <motion.g animate={body} transition={bodyTransition} style={{ originX: "60px", originY: "140px" }}>
+          <motion.g animate={bodyAnim} transition={bodyTransition} style={{ originX: "60px", originY: "140px" }}>
             {/* neck */}
-            <rect x="30" y="34" width="60" height="12" rx="5" fill="#FED7AA" />
+            <rect x="30" y="34" width="60" height="12" rx="5" fill={pal.neck} />
             {/* bottle */}
-            <rect x="16" y="42" width="88" height="98" rx="20" fill="url(#rxb-glass)" stroke={mood === "error" ? "#F87171" : "#FDBA74"} strokeWidth="2.5" />
+            <rect x="16" y="42" width="88" height="98" rx="20" fill={`url(#${uid}-glass)`} stroke={mood === "error" ? "#F87171" : pal.stroke} strokeWidth="2.5" />
             {/* flushes red at a wrong password */}
             <motion.rect x="16" y="42" width="88" height="98" rx="20" fill="#FCA5A5" initial={false} animate={{ opacity: mood === "error" ? 0.35 : 0 }} transition={{ duration: 0.2 }} />
             {/* shine */}
             <rect x="23" y="50" width="6" height="34" rx="3" fill="#fff" opacity="0.8" />
-            {/* label */}
-            <rect x="16" y="96" width="88" height="32" fill="url(#rxb-label)" />
+            {/* label: Rx, or a sparkle and AI */}
+            <rect x="16" y="96" width="88" height="32" fill={`url(#${uid}-label)`} />
             <g stroke="#fff" strokeWidth="2.4" strokeLinecap="round" opacity="0.9">
               <line x1="26" y1="105" x2="58" y2="105" />
               <line x1="26" y1="112" x2="52" y2="112" />
               <line x1="26" y1="119" x2="56" y2="119" />
             </g>
-            <text x="80" y="122" textAnchor="middle" fontSize="20" fontWeight="800" fill="#fff" fontFamily="Manrope, system-ui, sans-serif">
-              Rx
-            </text>
+            {variant === "ai" ? (
+              <g fill="#fff">
+                <motion.path
+                  d="M 72 104 L 74.2 110 L 80 112 L 74.2 114 L 72 120 L 69.8 114 L 64 112 L 69.8 110 Z"
+                  animate={reduced ? undefined : { scale: [1, 1.18, 1], rotate: [0, 45, 0] }}
+                  transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+                  style={{ originX: "72px", originY: "112px" }}
+                />
+                <text x="91" y="120" textAnchor="middle" fontSize="13" fontWeight="800" fontFamily="Manrope, system-ui, sans-serif">
+                  AI
+                </text>
+              </g>
+            ) : (
+              <text x="80" y="122" textAnchor="middle" fontSize="20" fontWeight="800" fill="#fff" fontFamily="Manrope, system-ui, sans-serif">
+                Rx
+              </text>
+            )}
+            {/* the AI's shimmer sweeping across the glass */}
+            {variant === "ai" && !reduced && (
+              <g clipPath={`url(#${uid}-body)`}>
+                <motion.rect
+                  x="-40"
+                  y="30"
+                  width="22"
+                  height="130"
+                  fill="#fff"
+                  opacity="0.35"
+                  transform="rotate(20 60 90)"
+                  animate={{ x: [-40, 170] }}
+                  transition={{ duration: mood === "loading" ? 1.1 : 3.2, repeat: Infinity, repeatDelay: mood === "loading" ? 0 : 2.2, ease: "easeInOut" }}
+                />
+              </g>
+            )}
 
             {/* face */}
             <AnimatePresence>
               {(mood === "peek" || mood === "success" || mood === "happy") && (
                 <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                  <ellipse cx="33" cy="79" rx="6" ry="3.6" fill="#FB923C" opacity="0.45" />
-                  <ellipse cx="87" cy="79" rx="6" ry="3.6" fill="#FB923C" opacity="0.45" />
+                  <ellipse cx="33" cy="79" rx="6" ry="3.6" fill={pal.cheek} opacity="0.45" />
+                  <ellipse cx="87" cy="79" rx="6" ry="3.6" fill={pal.cheek} opacity="0.45" />
                 </motion.g>
               )}
             </AnimatePresence>
@@ -226,8 +302,8 @@ export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96,
               transition={mood === "success" ? { duration: 0.75, ease: [0.2, 0.9, 0.3, 1] } : { type: "spring", stiffness: 320, damping: 20 }}
               style={{ originX: "60px", originY: "26px" }}
             >
-              <rect x="22" y="12" width="76" height="26" rx="8" fill="url(#rxb-cap)" />
-              <g stroke="#C2410C" strokeWidth="2" opacity="0.45">
+              <rect x="22" y="12" width="76" height="26" rx="8" fill={`url(#${uid}-cap)`} />
+              <g stroke={pal.ridge} strokeWidth="2" opacity="0.45">
                 {[32, 41, 50, 60, 70, 79, 88].map((x) => (
                   <line key={x} x1={x} y1="17" x2={x} y2="33" />
                 ))}
@@ -237,8 +313,8 @@ export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96,
           </motion.g>
 
           {/* dozing off when locked out */}
-          {mood === "locked" && !reduced && (
-            <g fontFamily="Manrope, system-ui, sans-serif" fontWeight="800" className="fill-amber-500">
+          {(mood === "locked" || mood === "sleepy") && !reduced && (
+            <g fontFamily="Manrope, system-ui, sans-serif" fontWeight="800" className={pal.z}>
               {[0, 1, 2].map((i) => (
                 <motion.text
                   key={i}
@@ -253,6 +329,18 @@ export default function RxBuddy({ mood = "idle", message, lookTarget, size = 96,
                 </motion.text>
               ))}
             </g>
+          )}
+          {/* thinking: sparks orbit the AI bottle */}
+          {variant === "ai" && mood === "loading" && !reduced && (
+            <motion.g animate={{ rotate: 360 }} transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }} style={{ originX: "60px", originY: "88px" }}>
+              {[
+                [60, 4, "#A78BFA", 1],
+                [118, 104, "#F472B6", 0.8],
+                [4, 112, "#FB923C", 0.7],
+              ].map(([x, y, c, k], i) => (
+                <path key={i} d={`M ${x} ${y - 7 * k} L ${x + 2 * k} ${y - 2 * k} L ${x + 7 * k} ${y} L ${x + 2 * k} ${y + 2 * k} L ${x} ${y + 7 * k} L ${x - 2 * k} ${y + 2 * k} L ${x - 7 * k} ${y} L ${x - 2 * k} ${y - 2 * k} Z`} fill={c} />
+              ))}
+            </motion.g>
           )}
         </svg>
 
