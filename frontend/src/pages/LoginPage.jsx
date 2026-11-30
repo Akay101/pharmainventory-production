@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import RxBuddy from "../components/mascot/RxBuddy";
+import { caretPoint } from "../components/motion/useLookAt";
+import { holdIntro } from "../components/motion/IntroFilm";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Monitor, Smartphone, Tablet, MapPin, Clock } from "lucide-react";
 import { SIGNED_OUT_REASON_KEY } from "../App";
@@ -56,11 +59,30 @@ export default function LoginPage() {
     email: "",
     password: "",
   });
+  // The Rx bottle beside the form: which field has focus, and what just happened
+  const [focus, setFocus] = useState(null);
+  const [outcome, setOutcome] = useState(null); // { kind: error|locked|success, text }
+  const emailRef = useRef(null);
+  // While the bottle celebrates, signing in doesn't jump straight to the app
+  const celebrating = useRef(false);
 
   // Redirect if already logged in
-  if (user) {
+  if (user && !celebrating.current) {
     return <Navigate to={redirectTo} replace />;
   }
+
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim());
+  const buddy = (() => {
+    if (outcome?.kind === "success") return { mood: "success", text: outcome.text };
+    if (loading) return { mood: "loading", text: "Checking your details…" };
+    if (outcome?.kind === "locked") return { mood: "locked", text: outcome.text };
+    if (outcome?.kind === "error") return { mood: "error", text: outcome.text };
+    if (focus === "password") return showPassword ? { mood: "peek", text: "Okay, just a tiny peek…" } : { mood: "password", text: "I'm not looking. Promise!" };
+    if (focus === "email") return { mood: "email", text: formData.email ? (emailOk ? "That email looks right." : "Reading along…") : "Your work email, please." };
+    if (formData.email && !emailOk) return { mood: "doubt", text: "Hmm, that email looks incomplete." };
+    if (emailOk && formData.password) return { mood: "happy", text: "All set. Hit Sign In!" };
+    return { mood: "idle", text: "Namaste! Let's open your pharmacy." };
+  })();
 
   const validateForm = () => {
     let valid = true;
@@ -92,12 +114,29 @@ export default function LoginPage() {
     }
 
     setLoading(true);
+    setOutcome(null);
+    // The brand intro waits for the cap to pop and the confetti to fly
+    celebrating.current = true;
+    const release = holdIntro(900);
     try {
       await login(formData.email.trim(), formData.password);
+      setOutcome({ kind: "success", text: "Welcome back! Opening your pharmacy…" });
       toast.success("Welcome back! Login successful.");
-      navigate(redirectTo, { replace: true });
+      setTimeout(() => {
+        celebrating.current = false;
+        navigate(redirectTo, { replace: true });
+      }, 900);
     } catch (error) {
+      celebrating.current = false;
+      release();
       const data = error.response?.data || {};
+      if (error.response?.status === 429) {
+        setOutcome({ kind: "locked", text: data.detail || "Too many tries. Take a short break, then try again." });
+      } else if (error.response && data.code !== "SESSION_ACTIVE_ELSEWHERE" && data.code !== "EMAIL_NOT_VERIFIED") {
+        setOutcome({ kind: "error", text: "That didn't match. Check the email and password, then try again." });
+      } else if (!error.response) {
+        setOutcome({ kind: "error", text: "I can't reach the server. Check your internet." });
+      }
       if (data.code === "SESSION_ACTIVE_ELSEWHERE") {
         setConflict({ session: data.session, ticket: data.ticket, slot: data.slot });
         return;
@@ -123,6 +162,7 @@ export default function LoginPage() {
     setTakingOver(true);
     try {
       await continueLogin(conflict.ticket);
+      setOutcome({ kind: "success", text: "Welcome back! Opening your pharmacy…" });
       toast.success("The other device was signed out. Welcome back!");
       navigate(redirectTo, { replace: true });
     } catch (error) {
@@ -216,27 +256,40 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Form Header */}
-          <div className="space-y-1.5 pt-1 animate-stagger-2">
-            <h2 className="text-3xl font-extrabold tracking-tight text-foreground">
-              Sign In
-            </h2>
-            <p className="text-muted-foreground text-sm font-semibold">
-              Enter your credentials to access your pharmacy store workspace.
-            </p>
+          {/* Form Header, with the Rx bottle keeping you company */}
+          <div className="flex items-end justify-between gap-3 pt-3 animate-stagger-2">
+            <div className="space-y-1.5 min-w-0">
+              <h2 className="text-3xl font-extrabold tracking-tight text-foreground">
+                Sign In
+              </h2>
+              <p className="text-muted-foreground text-sm font-semibold">
+                Enter your credentials to access your pharmacy store workspace.
+              </p>
+            </div>
+            <RxBuddy
+              mood={buddy.mood}
+              message={buddy.text}
+              lookTarget={() => caretPoint(emailRef.current)}
+              size={72}
+              className="-mb-2 shrink-0"
+            />
           </div>
 
           {/* Form Container */}
           <form onSubmit={handleSubmit} className="space-y-6 animate-stagger-3" noValidate>
             {/* Wave Animated Floating Email Input */}
             <WaveInput
+              ref={emailRef}
               id="email"
               type="email"
               label="Email Address"
               value={formData.email}
+              onFocus={() => setFocus("email")}
+              onBlur={() => setFocus((f) => (f === "email" ? null : f))}
               onChange={(e) => {
                 setFormData({ ...formData, email: e.target.value });
                 if (errors.email) setErrors({ ...errors, email: "" });
+                if (outcome && outcome.kind !== "success") setOutcome(null);
               }}
               leftIcon={Mail}
               required
@@ -251,9 +304,12 @@ export default function LoginPage() {
               type={showPassword ? "text" : "password"}
               label="Password"
               value={formData.password}
+              onFocus={() => setFocus("password")}
+              onBlur={() => setFocus((f) => (f === "password" ? null : f))}
               onChange={(e) => {
                 setFormData({ ...formData, password: e.target.value });
                 if (errors.password) setErrors({ ...errors, password: "" });
+                if (outcome && outcome.kind === "error") setOutcome(null);
               }}
               leftIcon={Lock}
               required
@@ -265,6 +321,7 @@ export default function LoginPage() {
                   type="button"
                   tabIndex={-1}
                   className="p-1 text-muted-foreground hover:text-foreground transition-colors rounded-lg focus:outline-none"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setShowPassword(!showPassword)}
                   data-testid="toggle-password-btn"
                   aria-label={showPassword ? "Hide password" : "Show password"}

@@ -1,7 +1,34 @@
 import React, { useState, useEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "./button";
 import { Sun, Moon } from "lucide-react";
 import { useAuth } from "../../App";
+import { switchTheme } from "../../lib/themeTransition";
+
+// The sun and moon trade places with a turn, while the page opens the new
+// theme as a circle from this button (lib/themeTransition.js)
+export function ThemeIcon({ dark, className = "w-5 h-5" }) {
+  return (
+    <span className="relative flex items-center justify-center">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={dark ? "sun" : "moon"}
+          initial={{ rotate: -120, scale: 0.2, opacity: 0 }}
+          animate={{ rotate: 0, scale: 1, opacity: 1 }}
+          exit={{ rotate: 120, scale: 0.2, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 380, damping: 22 }}
+          className="flex"
+        >
+          {dark ? (
+            <Sun className={`${className} text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.4)]`} />
+          ) : (
+            <Moon className={`${className} text-orange-600 drop-shadow-[0_0_8px_rgba(234,88,12,0.3)]`} />
+          )}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
 
 export default function ThemeToggle({ className = "" }) {
   const auth = useAuth();
@@ -25,17 +52,10 @@ export default function ThemeToggle({ className = "" }) {
     return () => observer.disconnect();
   }, []);
 
-  const toggleTheme = () => {
+  const toggleTheme = (e) => {
     const nextDark = !isDark;
     const themeVal = nextDark ? "dark" : "light";
-    setIsDark(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.remove("light");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.documentElement.classList.add("light");
-      localStorage.setItem("theme", "light");
-    }
+    switchTheme(themeVal, e.currentTarget);
     if (updateSetting) {
       updateSetting("theme", themeVal);
     }
@@ -50,11 +70,7 @@ export default function ThemeToggle({ className = "" }) {
       title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
       data-testid="theme-toggle-btn"
     >
-      {isDark ? (
-        <Sun className="w-5 h-5 text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.4)]" />
-      ) : (
-        <Moon className="w-5 h-5 text-orange-600 drop-shadow-[0_0_8px_rgba(234,88,12,0.3)]" />
-      )}
+      <ThemeIcon dark={isDark} />
     </Button>
   );
 }

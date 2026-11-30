@@ -47,6 +47,8 @@ import { AGENT_META, assistantApi, streamTurn } from "../components/assistant/as
 import { ChoicesBlock, ConfirmBlock, DraftBlock, NoticeBlock, PickerBlock, QrBlock, ResultBlock, StatsBlock, TableBlock } from "../components/assistant/Blocks";
 import ChartBlock from "../components/assistant/ChartBlock";
 import ParticleOrb from "../components/assistant/ParticleOrb";
+import AssistantFace from "../components/assistant/AssistantFace";
+import { caretPoint } from "../components/motion/useLookAt";
 import { ComposerHint, CreditsBlock, CreditsPill, CreditsSheet, EngineNote, EngineSwitch, UsageChip, useCredits } from "../components/assistant/Credits";
 import { useVoiceInput } from "../components/assistant/useVoice";
 import { dictationSupported, useDictation } from "../components/assistant/useDictation";
@@ -120,7 +122,7 @@ function AgentChip({ agent, label }) {
 function ThinkingLine({ text }) {
   return (
     <div className="flex items-center gap-2 py-0.5" role="status" aria-live="polite">
-      <ParticleOrb size={30} />
+      <AssistantFace size={26} mood="thinking" interactive={false} />
       <span className="text-sm font-medium ai-shimmer-text">{text || "Thinking…"}</span>
     </div>
   );
@@ -362,6 +364,8 @@ export default function AssistantPage() {
   const ctrlRef = useRef(null);
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
+  // The face on the welcome screen looks down at the box while you type
+  const [composerFocused, setComposerFocused] = useState(false);
   const convRef = useRef(activeId);
   const stickRef = useRef(true);
   const skipLoadRef = useRef(null);
@@ -789,10 +793,13 @@ export default function AssistantPage() {
               </div>
             ) : empty ? (
               <div className="flex flex-col items-center pt-6 text-center sm:pt-14">
-                <div className="relative">
-                  <div className="absolute inset-0 -z-10 animate-pulse rounded-full soft-glow bg-orange-500/10" />
-                  <img src={AI_LOGO_SRC} alt="" className="h-20 w-20 rounded-full sm:h-24 sm:w-24" />
-                </div>
+                <AssistantFace
+                  size={104}
+                  mood={composerFocused ? "listening" : undefined}
+                  lookTarget={() => caretPoint(inputRef.current)}
+                  onClick={() => inputRef.current?.focus()}
+                  title="Say hi to DavaDesk AI"
+                />
                 <span className="eyebrow mt-6">DavaDesk AI</span>
                 <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">
                   Namaste{firstName ? `, ${firstName}` : ""} <span className="text-muted-foreground dark:text-brand">how can I help?</span>
@@ -936,6 +943,8 @@ export default function AssistantPage() {
               </button>
               <textarea
                 ref={inputRef}
+                onFocus={() => setComposerFocused(true)}
+                onBlur={() => setComposerFocused(false)}
                 onPaste={(e) => {
                   const imgs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/"));
                   if (imgs.length) {

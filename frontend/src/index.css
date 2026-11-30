@@ -2472,3 +2472,26 @@ tbody tr {
   background-color: hsl(var(--ink) / 0.88) !important;
   box-shadow: 0 10px 24px -10px hsl(var(--ink) / 0.5) !important;
 }
+
+/* Theme switch (lib/themeTransition.js): the new theme opens as a circle over the
+   old one, which sinks back. Colour transitions are held during the switch so the
+   new snapshot is taken in its final colours. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+::view-transition {
+  background: #0c0a09;
+}
+html[data-theme-switch] *,
+html[data-theme-switch] *::before,
+html[data-theme-switch] *::after {
+  transition: none !important;
+}

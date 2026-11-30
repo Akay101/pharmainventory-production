@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { AI_LOGO_SRC } from "../scan/ScanUI";
+import AssistantFace from "./AssistantFace";
 import { formatCombo } from "../../lib/shortcuts";
 
 // Floating button that opens the full-screen assistant (also Alt/⌥ + J, a
@@ -17,10 +17,8 @@ export default function AssistantLauncher() {
       data-tour="assistant"
       className="group fixed bottom-5 right-5 z-[60] flex items-center gap-2 rounded-full bg-card p-1 pr-1 shadow-xl shadow-indigo-500/20 ring-1 ring-border transition-all hover:pr-4 sm:bottom-6 sm:right-6"
     >
-      <span className="relative flex h-12 w-12 items-center justify-center">
-        <span className="absolute inset-0 animate-ping rounded-full [animation-duration:2.5s] bg-orange-500/10" />
-        <img src={AI_LOGO_SRC} alt="" className="relative h-12 w-12 rounded-full" />
-      </span>
+      {/* the AI's face keeps an eye on the pointer from the corner */}
+      <AssistantFace size={48} interactive={false} />
       <span className="max-w-0 overflow-hidden whitespace-nowrap text-sm font-semibold transition-all duration-300 group-hover:max-w-[120px]">Ask DavaDesk AI</span>
     </button>
   );
