@@ -187,7 +187,9 @@ test("return on an udhar bill reduces what the customer owes first", async () =>
   near(b.total_paid, 3, "paid 10 less 7 refunded");
   assert.strictEqual(b.is_paid, true);
 
-  const list = await ok("GET", "/api/sales-returns?search=" + encodeURIComponent(b.bill_no));
+  // Bill numbers are timestamps to the second, so the bill the first test deleted
+  // can share this one's number: filter by the bill too
+  const list = await ok("GET", `/api/sales-returns?bill_id=${id}&search=` + encodeURIComponent(b.bill_no));
   assert.strictEqual(list.returns.length, 2);
   assert.ok(list.stats.count >= 2);
 });

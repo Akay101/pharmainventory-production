@@ -225,7 +225,9 @@ export default function DashboardLayout() {
   // Support replies not seen yet (badge in the user menu)
   const [supportUnread, setSupportUnread] = useState(0);
   useEffect(() => {
-      let live = true;
+    // Support needs the cloud: an offline desktop would only get "needs internet"
+    if (!onlineFeatures) return undefined;
+    let live = true;
     const check = () =>
       axios
         .get(`${API}/support/unread`)
@@ -239,7 +241,7 @@ export default function DashboardLayout() {
       clearInterval(t);
       window.removeEventListener("support-read", check);
     };
-  }, [location.pathname]);
+  }, [location.pathname, onlineFeatures]);
 
   // Global keyboard shortcuts (pages add their own with useShortcuts; theirs win)
   const visible = (selector) => [...document.querySelectorAll(selector)].find((el) => isVisible(el) && !el.disabled);
