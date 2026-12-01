@@ -205,11 +205,16 @@ router.get("/", async (req, res, next) => {
       page: parseInt(page),
       limit: parseInt(limit),
       users: paginated,
+      plan_names: await planNames(db),
     });
   } catch (error) {
     next(error);
   }
 });
+
+// Plan code -> name ("ESSENTIAL" -> "DavaDesk Basic"); custom packages show their own
+const planNames = async (db) =>
+  Object.fromEntries((await db.collection("plans").find({}, { projection: { _id: 0, code: 1, name: 1 } }).toArray()).map((p) => [p.code, p.name]));
 
 // GET /api/users/:id - Full journey: plan state, timeline, usage, payments.
 // "pending:<id>" addresses a signup that never verified its email.
@@ -253,6 +258,7 @@ router.get("/:id", async (req, res, next) => {
 
     res.json({
       env: req.dbEnv,
+      plan_names: await planNames(db),
       kind: "USER",
       user: {
         id: user.id,

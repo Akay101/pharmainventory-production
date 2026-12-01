@@ -6,10 +6,11 @@ const { z } = require("zod");
 const { resolveDbEnv } = require("../db/connections");
 const { requireSuperAdmin } = require("../middleware/auth");
 const { audit, parseBody } = require("../services/audit");
+const features = require("../services/access/features");
 
 router.use(resolveDbEnv);
 
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 const CONFIG_ID = "global";
 
 const planSchema = z.object({
@@ -20,6 +21,8 @@ const planSchema = z.object({
   duration_days: z.number().int().min(1).max(3650).default(365),
   is_active: z.boolean(),
   highlight: z.boolean(),
+  // What the plan includes, as a rule set on the feature tree (optional: kept as is when left out)
+  access: z.object({ grant: z.array(z.string()).max(200), revoke: z.array(z.string()).max(200) }).optional(),
 });
 
 const offerSchema = z
@@ -102,7 +105,11 @@ router.get("/", async (req, res, next) => {
     res.json({
       env: req.dbEnv,
       initialized: plans.length > 0,
-      plans: plans.map((p) => ({ ...p, price_rupees: p.price_paise / 100 })),
+      plans: plans.map((p) => {
+        const rules = features.planRulesFor(p.code, p.access || null);
+        return { ...p, price_rupees: p.price_paise / 100, access: rules, includes: features.describeRules(rules), on_sale: !!p.is_active };
+      }),
+      feature_tree: features.publicTree(),
       offer: config?.offer
         ? { ...config.offer, value: config.offer.type === "FLAT" ? config.offer.value / 100 : config.offer.value }
         : { enabled: false, label: "", type: "PERCENT", value: 10, plans: [], starts_at: null, ends_at: null },
@@ -149,16 +156,37 @@ router.put("/plans/:code", requireSuperAdmin, async (req, res, next) => {
       highlight: data.highlight,
       updated_at: new Date(),
     };
+    let accessChanged = false;
+    if (data.access) {
+      const rules = features.cleanRules(data.access);
+      const before = features.planRulesFor(code, existing.access || null);
+      accessChanged = JSON.stringify([...rules.grant].sort()) !== JSON.stringify([...before.grant].sort()) || JSON.stringify([...rules.revoke].sort()) !== JSON.stringify([...before.revoke].sort());
+      if (accessChanged) {
+        update.access = rules;
+        update.access_version = (existing.access_version || 1) + 1;
+      }
+    }
     if (!update.is_active) {
       const activeCount = await req.db.collection("plans").countDocuments({ is_active: true, code: { $ne: code } });
       if (!activeCount) return res.status(400).json({ error: "At least one plan must stay active" });
     }
     await req.db.collection("plans").updateOne({ code }, { $set: update });
+    // Every pharmacy on this plan (linked ones too) gets the new contents now;
+    // the app's cron re-checks every 10 minutes in case this stops half way
+    let pharmacies = 0;
+    if (accessChanged) {
+      const planAccess = { plan: code, rules: update.access, version: update.access_version, synced_at: new Date() };
+      const r = await req.db.collection("pharmacies").updateMany({ "subscription.plan": code }, { $set: { plan_access: planAccess } });
+      pharmacies = r.modifiedCount || 0;
+    }
     await audit(req, "PRICING_PLAN_UPDATED", code, {
-      before: { price_paise: existing.price_paise, is_active: existing.is_active, name: existing.name },
-      after: { price_paise: update.price_paise, is_active: update.is_active, name: update.name },
+      before: { price_paise: existing.price_paise, is_active: existing.is_active, name: existing.name, access: existing.access || null },
+      after: { price_paise: update.price_paise, is_active: update.is_active, name: update.name, ...(accessChanged ? { access: update.access } : {}) },
     });
-    res.json({ message: `${data.name} updated`, plan: { code, ...update, price_rupees: data.price_rupees } });
+    res.json({
+      message: accessChanged ? `${data.name} updated. ${pharmacies} pharmacy(ies) on it get the new features now.` : `${data.name} updated`,
+      plan: { code, ...update, price_rupees: data.price_rupees },
+    });
   } catch (err) {
     next(err);
   }

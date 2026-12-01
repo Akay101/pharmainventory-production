@@ -4,6 +4,8 @@ const account = require("../services/account");
 const permissions = require("../services/access/permissions");
 const policy = require("../services/access/policy");
 const sessions = require("../services/auth/sessions");
+const features = require("../services/access/features");
+const entitlements = require("../services/access/entitlements");
 
 if (!process.env.JWT_SECRET) {
   throw new Error("JWT_SECRET environment variable is required");
@@ -112,6 +114,17 @@ const auth = async (req, res, next) => {
 
     const denial = policy.decide(req.access, { method: req.method, baseUrl: req.baseUrl, path: req.path, req });
     if (denial) return res.status(403).json(denial);
+
+    // What the pharmacy itself may use (plan, custom package, DavaDesk's
+    // overrides), read fresh on every request. While the subscription isn't
+    // active, requireSubscription answers instead (renew / upgrade).
+    const ent = await entitlements.load(db, pid);
+    req.pharmacyDoc = ent.pharmacy;
+    req.features = ent.resolved;
+    if (ent.active) {
+      const locked = features.decide(ent.resolved, { method: req.method, baseUrl: req.baseUrl, path: req.path }, { desktop: DESKTOP_RUNTIME });
+      if (locked) return res.status(403).json(locked);
+    }
 
     next();
   } catch (error) {

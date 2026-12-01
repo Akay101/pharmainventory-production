@@ -53,7 +53,8 @@ router.post("/tts", auth, requireSubscription(), async (req, res) => {
   // Spoken replies use credits
   const pharmacy = await db().collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0, id: 1, subscription: 1 } });
   const cfg = await credits.config.getConfig(db());
-  const gate = await credits.policy.canSpend(db(), cfg, pharmacy || { id: req.user.pharmacy_id });
+  const gate = await credits.policy.canSpend(db(), cfg, pharmacy || { id: req.user.pharmacy_id }, "ai.voice.use");
+  if (gate.locked) return res.status(403).json(gate.locked);
   if (!gate.ok) return res.status(402).json({ detail: "Spoken replies need AI credits", code: "NO_CREDITS" });
   const voiceMeter = credits.meter.createMeter();
   credits.meter.enter(voiceMeter);
@@ -105,7 +106,8 @@ router.post(
       if (!existing) {
         const pharmacy = await db().collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0, id: 1, subscription: 1 } });
         const cfg = await credits.config.getConfig(db());
-        const gate = await credits.policy.canSpend(db(), cfg, pharmacy || { id: req.user.pharmacy_id });
+        const gate = await credits.policy.canSpend(db(), cfg, pharmacy || { id: req.user.pharmacy_id }, "ai.voice.use");
+        if (gate.locked) return res.status(403).json(gate.locked);
         if (!gate.ok) return res.status(402).json({ detail: "Accurate voice typing needs AI credits", code: "NO_CREDITS" });
       }
       const ctrl = new AbortController();
@@ -136,8 +138,8 @@ router.get("/transcribe/status", auth, requireSubscription(), async (req, res) =
   try {
     const pharmacy = await db().collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0, id: 1, subscription: 1 } });
     const cfg = await credits.config.getConfig(db());
-    const gate = await credits.policy.canSpend(db(), cfg, pharmacy || { id: req.user.pharmacy_id });
-    res.json(gate.ok ? { available: true } : { available: false, code: "NO_CREDITS" });
+    const gate = await credits.policy.canSpend(db(), cfg, pharmacy || { id: req.user.pharmacy_id }, "ai.voice.use");
+    res.json(gate.ok ? { available: true } : gate.locked ? { available: false, code: "FEATURE_LOCKED", locked: gate.locked } : { available: false, code: "NO_CREDITS" });
   } catch {
     res.json({ available: true }); // the upload itself checks again
   }

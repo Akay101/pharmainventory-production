@@ -15,6 +15,7 @@ import {
   MailX,
   ChevronRight,
 } from "lucide-react";
+import { planLabel } from "../components/SubscriptionActionDrawer";
 
 // Older API responses only had is_subscribed; newer ones carry status.
 const statusOf = (u) => u.status || (u.is_subscribed ? "SUBSCRIBED" : "LEAD");
@@ -49,7 +50,7 @@ function SubscriptionCell({ user }) {
       <div>
         <span className="status-pill bg-amber-50 text-amber-700 border border-amber-200">
           <Clock className="w-3 h-3" />
-          On trial · {sub?.plan || user.subscription_plan}
+          On trial · {sub?.plan ? planLabel(sub) : user.subscription_plan}
         </span>
         <div className={`text-[10px] mt-0.5 font-semibold ${user.days_left <= 2 ? "text-rose-600" : "text-slate-500"}`}>
           {user.days_left} day(s) left · ends {new Date(sub?.ends_at || user.subscription_expiry).toLocaleDateString()}
@@ -62,7 +63,7 @@ function SubscriptionCell({ user }) {
       <div>
         <span className="status-pill status-pill-active">
           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-          {sub?.plan || user.subscription_plan || "Active"}
+          {sub?.plan ? planLabel(sub) : user.subscription_plan || "Active"}
           {sub?.kind && sub.kind !== "PAID" ? " · free" : ""}
         </span>
         {(sub?.ends_at || user.subscription_expiry) && (

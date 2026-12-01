@@ -39,6 +39,9 @@ export default function DashboardOverview({
   const timeline = trends?.timeline || [];
 
   const planChartData = [
+    { name: "COMPLETE", count: planData.COMPLETE || 0, color: "#ea580c" },
+    { name: "BASIC (NO AI)", count: planData.ESSENTIAL || 0, color: "#0ea5e9" },
+    { name: "CUSTOM", count: planData.CUSTOM || 0, color: "#10b981" },
     { name: "AGENTIC", count: planData.AGENTIC || 0, color: "#f59e0b" },
     { name: "ADVANCED", count: planData.ADVANCED || 0, color: "#f97316" },
     { name: "BASIC", count: planData.BASIC || 0, color: "#3b82f6" },

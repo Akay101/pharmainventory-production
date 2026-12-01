@@ -14,6 +14,7 @@ const { signAccess } = require("../services/auth/tokens");
 const { getGlobalDb } = require("../utils/globalDb");
 const { GLOBAL_PROJECTION } = require("../services/search/medicineSearch");
 const licence = require("../services/desktop/licence");
+const entitlements = require("../services/access/entitlements");
 const { STATE_ID } = require("../services/desktop/changeLog");
 const { toId, fromId, outgoing, incoming } = require("../services/desktop/codec");
 const { TWO_WAY, ALL, OWNER_FIELD, SECRET_FIELDS, COUNTERS, QUIET, NOT_COMPARED } = require("../services/desktop/collections");
@@ -90,6 +91,8 @@ const deviceAuth = async (req, res, next) => {
     req.deviceUser = user;
     req.subscription = pharmacy?.subscription || null;
     req.subscriptionActive = isActive(pharmacy?.subscription);
+    // DavaDesk can switch the desktop app off for a pharmacy (plan or override)
+    req.desktopAllowed = (await entitlements.allows(db(), device.pharmacy_id, "desktop.app.use")).ok;
     db().collection("desktop_devices").updateOne({ id: device.id }, { $set: { last_seen_at: new Date() } }).catch(() => {});
     next();
   } catch (err) {
@@ -97,9 +100,12 @@ const deviceAuth = async (req, res, next) => {
   }
 };
 
+// Older desktop apps know SUBSCRIPTION_EXPIRED: they stop, after sending unsent work
+const DESKTOP_OFF = { code: "SUBSCRIPTION_EXPIRED", feature: "desktop.app.use", detail: "The desktop app is switched off for your pharmacy. Contact DavaDesk support to turn it on." };
 const requireActive = (req, res, next) => {
-  if (req.subscriptionActive) return next();
-  res.status(403).json({ code: "SUBSCRIPTION_EXPIRED", detail: "Your subscription isn't active. Renew it to keep using the desktop app." });
+  if (!req.subscriptionActive) return res.status(403).json({ code: "SUBSCRIPTION_EXPIRED", detail: "Your subscription isn't active. Renew it to keep using the desktop app." });
+  if (req.desktopAllowed === false) return res.status(403).json(DESKTOP_OFF);
+  next();
 };
 
 // ---- Browser approval -------------------------------------------------------------
@@ -152,6 +158,7 @@ router.post("/token", exchangeLimiter, async (req, res, next) => {
     if (!user || user.verified === false || !isActive(pharmacy?.subscription)) {
       return res.status(403).json({ code: "SUBSCRIPTION_EXPIRED", detail: "An active subscription is needed to use the desktop app." });
     }
+    if (!(await entitlements.allows(db(), stored.pharmacy_id, "desktop.app.use")).ok) return res.status(403).json(DESKTOP_OFF);
     const deviceToken = crypto.randomBytes(32).toString("base64url");
     const device = {
       id: uuidv4(),

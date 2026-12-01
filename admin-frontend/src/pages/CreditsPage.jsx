@@ -5,7 +5,7 @@ import { AdminAPI, apiError } from "../api";
 import BottomDrawer from "../components/BottomDrawer";
 import { useAuth } from "../context/AuthContext";
 
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 const rupees = (n, d = 2) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: d > 2 ? 0 : 0 })}`;
 const cr = (n) => (Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 });
 const fmtDateTime = (d) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");

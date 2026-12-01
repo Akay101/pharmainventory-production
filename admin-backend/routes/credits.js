@@ -14,7 +14,7 @@ const W = require("../services/credits/wallet");
 
 router.use(resolveDbEnv);
 
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 const money = z.number().finite();
 const priceRow = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), input: money.min(0), cached: money.min(0), output: money.min(0) });
 

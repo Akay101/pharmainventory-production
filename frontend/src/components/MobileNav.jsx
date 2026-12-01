@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from "./ui/sheet";
 import { AI_LOGO_SRC } from "./scan/ScanUI";
 import { useTour } from "./tour/ProductTour";
 import { useGuide } from "./guide/GuideProvider";
+import { requireFeature } from "../lib/features";
 
 // Phone-only navigation (below md): a bottom tab bar like a native app, with
 // the rest of the app in a "More" sheet. Desktop keeps the top navigation.
@@ -88,8 +89,11 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
   const moreItems = items.filter((i) => !TAB_PATHS.includes(i.path));
   const moreActive = moreItems.some((i) => isActive(i.path));
 
+  // AI pages on a plan without AI: the upgrade offer instead
+  const AI_PATHS = { "/assistant": "ai.assistant", "/scan": "ai.scan_purchase", "/scan-bill": "ai.scan_billing" };
   const go = (path) => {
     setSheet(null);
+    if (AI_PATHS[path] && !requireFeature(AI_PATHS[path])) return;
     navigate(path);
   };
 
@@ -263,7 +267,7 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
           </button>
 
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <button
+            {onOpenActivity && <button
               type="button"
               onClick={() => {
                 setSheet(null);
@@ -272,7 +276,7 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
               className="flex h-11 items-center justify-center gap-2 rounded-xl border border-border/60 bg-muted/30 text-sm font-bold active:scale-[0.98]"
             >
               <Activity className="h-4 w-4" /> Recent activity
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => {

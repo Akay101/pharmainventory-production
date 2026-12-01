@@ -8,9 +8,11 @@ const requireSubscription = (plans = []) => {
   return async (req, res, next) => {
     try {
       const db = mongoose.connection.db;
-      const pharmacy = await db
-        .collection("pharmacies")
-        .findOne({ id: req.user.pharmacy_id }, { projection: { subscription: 1 } });
+      // auth has just read this pharmacy (fresh, this request)
+      const pharmacy =
+        req.pharmacyDoc && req.pharmacyDoc.id === req.user.pharmacy_id
+          ? req.pharmacyDoc
+          : await db.collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { subscription: 1 } });
       const sub = pharmacy?.subscription;
 
       if (!sub || !sub.plan) {

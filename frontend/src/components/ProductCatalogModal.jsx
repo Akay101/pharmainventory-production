@@ -35,6 +35,7 @@ import {
   Loader2,
   Hash,
 } from "lucide-react";
+import { requireFeature } from "../lib/features";
 const BACKEND_URL =
   process.env.REACT_APP_BACKEND_URL ||
   (typeof window !== "undefined" && window.location.hostname === "localhost"
@@ -231,6 +232,7 @@ export default function ProductCatalogModal({
   }, [formData.name, isOpen]);
 
   const handleAiEnrich = async () => {
+    if (!requireFeature("ai.enrich")) return;
     if (!formData.name.trim()) {
       toast.error("Please enter a product name first");
       return;

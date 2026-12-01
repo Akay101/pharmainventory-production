@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { CalendarClock, CalendarPlus, Gift, Loader2, Search, ShieldOff, Receipt, History, ArrowUpDown, Sparkles } from "lucide-react";
+import { CalendarClock, CalendarPlus, Gift, Loader2, Search, ShieldOff, Receipt, History, ArrowUpDown, Sparkles, CalendarCog, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { AdminAPI, apiError } from "../api";
 import BottomDrawer from "../components/BottomDrawer";
 import SubscriptionActionDrawer, { StatusPill, STATUS_LABEL, fmtDate, fmtDateTime } from "../components/SubscriptionActionDrawer";
 import AddonsPanel from "../components/AddonsPanel";
+import PharmacyAccessDrawer from "../components/PharmacyAccessDrawer";
 
 const inr = (paise) => `₹${((paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
@@ -42,6 +43,8 @@ function HistoryDrawer({ row, onClose }) {
                     <div className="font-bold text-slate-800">
                       {l.kind || "LEGACY"} · {l.plan}
                       {l.metadata?.action === "EXTEND" ? ` · +${l.days} days` : ""}
+                      {l.metadata?.action === "SET_END_DATE" ? ` · end date ${fmtDateTime(l.metadata.from)} → ${fmtDateTime(l.metadata.to)}` : ""}
+                      {l.metadata?.action === "CHANGE_PLAN" ? ` · ${l.metadata.from} → ${l.metadata.to}` : ""}
                       {l.credit_days ? ` · +${l.credit_days} credit days` : ""}
                     </div>
                     <div className="text-slate-500">
@@ -92,6 +95,7 @@ export default function SubscriptionsPage({ activeEnv }) {
   const [search, setSearch] = useState("");
   const [action, setAction] = useState(null); // { type, row }
   const [historyRow, setHistoryRow] = useState(null);
+  const [accessRow, setAccessRow] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -215,7 +219,12 @@ export default function SubscriptionsPage({ activeEnv }) {
                         <div className="text-[10px] text-slate-400">{r.owner?.email || ""}</div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <StatusPill sub={s} />
+                        <StatusPill sub={s} names={data?.plan_names} />
+                        {r.access_overrides > 0 && (
+                          <button onClick={() => setAccessRow(r)} className="block text-[10px] font-bold text-amber-600 mt-1 hover:text-brand-600" data-testid="row-overrides">
+                            {r.access_overrides} feature override{r.access_overrides === 1 ? "" : "s"}
+                          </button>
+                        )}
                         {r.trial_claimed_at && s.status !== "TRIAL" && (
                           <div className="text-[10px] text-slate-400 mt-1">Trial used {fmtDate(r.trial_claimed_at)}</div>
                         )}
@@ -241,6 +250,22 @@ export default function SubscriptionsPage({ activeEnv }) {
                               <CalendarPlus className="w-3.5 h-3.5" /> {s.status === "TRIAL" ? "Extend trial" : "Extend"}
                             </button>
                           )}
+                          {s.plan && (
+                            <button
+                              onClick={() => setAction({ type: "set_end", row: r })}
+                              className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                              data-testid="set-end-date-btn"
+                            >
+                              <CalendarCog className="w-3.5 h-3.5" /> End date
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setAccessRow(r)}
+                            className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            data-testid="access-btn"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" /> Access
+                          </button>
                           {live && (
                             <button
                               onClick={() => setAction({ type: "change", row: r })}
@@ -291,6 +316,7 @@ export default function SubscriptionsPage({ activeEnv }) {
         }}
       />
       <HistoryDrawer row={historyRow} onClose={() => setHistoryRow(null)} />
+      {accessRow && <PharmacyAccessDrawer pharmacyId={accessRow.pharmacy_id} pharmacyName={accessRow.pharmacy_name} onClose={() => setAccessRow(null)} onSaved={load} />}
     </div>
   );
 }

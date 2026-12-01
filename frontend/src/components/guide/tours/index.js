@@ -1,4 +1,5 @@
-import { LayoutDashboard, Receipt, ShoppingCart, Package, Users, Truck, BarChart3, Bot, ScanLine, Settings, Undo2, ClipboardList, RefreshCw, UserCog, LifeBuoy } from "lucide-react";
+import AiAvatar from "../../mascot/AiAvatar";
+import { LayoutDashboard, Receipt, ShoppingCart, Package, Users, Truck, BarChart3, ScanLine, Settings, Undo2, ClipboardList, RefreshCw, UserCog, LifeBuoy } from "lucide-react";
 import billing from "./billing";
 import purchases from "./purchases";
 import assistant from "./assistant";
@@ -22,7 +23,7 @@ export const TOUR_LIST = [
   { id: "returns", icon: Undo2, title: { en: "Returns & expiry", hi: "रिटर्न और एक्सपायरी" } },
   { id: "short-book", icon: ClipboardList, title: { en: "Short book & restock", hi: "शॉर्ट बुक और रीस्टॉक" } },
   { id: "reports", icon: BarChart3, title: { en: "Reports", hi: "रिपोर्ट्स" } },
-  { id: "assistant", icon: Bot, title: { en: "AI Assistant", hi: "AI असिस्टेंट" } },
+  { id: "assistant", icon: AiAvatar, title: { en: "AI Assistant", hi: "AI असिस्टेंट" } },
   { id: "scanner", icon: ScanLine, title: { en: "Scanner", hi: "स्कैनर" } },
   { id: "settings", icon: Settings, title: { en: "Settings", hi: "सेटिंग्स" } },
   { id: "users", icon: UserCog, title: { en: "Users & roles", hi: "यूज़र और रोल" } },

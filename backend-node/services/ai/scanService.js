@@ -18,12 +18,15 @@ const { matchForBilling } = require("./inventoryMatch");
 const { createSemaphore, GeminiError } = require("./gemini");
 const guard = require("./scanGuard");
 const credits = require("../credits");
+const entitlements = require("../access/entitlements");
 
 class NoCreditsError extends Error {}
 
-// Scans use AI credits: refuse up front when the pharmacy has none
-async function requireCredits(pharmacyId) {
+// Scans use AI credits: refuse up front when the pharmacy's plan has no AI
+// scanning, or it has no credits
+async function requireCredits(pharmacyId, feature = "ai.scan_purchase.use") {
   const db = mongoose.connection.db;
+  await entitlements.assertFeature(db, pharmacyId, feature);
   const pharmacy = await db.collection("pharmacies").findOne({ id: pharmacyId }, { projection: { _id: 0, id: 1, subscription: 1 } });
   const cfg = await credits.config.getConfig(db);
   const gate = await credits.policy.canSpend(db, cfg, pharmacy || { id: pharmacyId });
@@ -56,6 +59,7 @@ const acceptImages = (maxFiles) => (req, res, next) =>
 const geminiSlots = createSemaphore(parseInt(process.env.SCAN_INLINE_CONCURRENCY || "24", 10));
 
 function sendError(res, err) {
+  if (err instanceof entitlements.FeatureLockedError) return res.status(403).json({ success: false, ...err.body });
   if (err instanceof NoCreditsError) return res.status(402).json({ success: false, code: "NO_CREDITS", detail: err.message });
   if (err instanceof guard.ScanLimitError) {
     res.set("Retry-After", String(err.retryAfter || 30));
@@ -85,7 +89,7 @@ async function scanForBilling(req, res) {
   try {
     if (!req.files?.length) return res.status(400).json({ success: false, detail: "Add at least one photo of the product" });
     const pharmacyId = req.user.pharmacy_id;
-    const pharmacy = await requireCredits(pharmacyId);
+    const pharmacy = await requireCredits(pharmacyId, "ai.scan_billing.use");
     await guard.consume({ userId: req.user.id, pharmacyId });
 
     const images = await prepareImages(req.files.map((f) => f.buffer), "product");

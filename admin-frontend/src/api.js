@@ -318,6 +318,12 @@ export const AdminAPI = {
   getInvoicePdf: (id) => api.get(`/invoices/${id}/pdf`, { responseType: "blob" }),
   resendInvoice: (id, data) => api.post(`/invoices/${id}/resend`, data),
 
+  // Feature access (plan contents, per-pharmacy grants and revokes)
+  getFeatureTree: () => api.get("/access/tree"),
+  getPharmacyAccess: (pharmacyId) => api.get(`/access/pharmacies/${pharmacyId}`),
+  savePharmacyAccess: (pharmacyId, data) => api.put(`/access/pharmacies/${pharmacyId}`, data),
+  setSubscriptionEndDate: (pharmacyId, data) => api.post(`/subscriptions/${pharmacyId}/set-end-date`, data),
+
   // Subscriptions
   getSubscriptions: (params) => api.get("/subscriptions", { params }),
   getSubscription: (pharmacyId) => api.get(`/subscriptions/${pharmacyId}`),

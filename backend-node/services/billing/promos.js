@@ -2,6 +2,9 @@
 //
 //   ACCESS   — grants plans[0] for duration_days, no payment (incl. TRIAL codes)
 //   DISCOUNT — percent/flat off at checkout for the listed plans ([] = all)
+//   PACKAGE  — a custom package: package = { name, description, rules (feature
+//              tree rule set), price_paise (before GST), duration_days }, paid
+//              through the normal checkout; access becomes exactly the package
 //
 // Usage is enforced atomically: a redemption row (unique per code+pharmacy
 // while RESERVED/REDEEMED) plus a conditional $inc on used_count. Checkout
@@ -53,12 +56,31 @@ async function findUsable(db, rawCode, { pharmacyId, now = new Date(), allowOwnR
 }
 
 function assertDiscountFor(promo, planCode) {
+  if (promo.type === "PACKAGE") {
+    throw new BillingError("PACKAGE_CODE", "This code is for a custom package. Enter it under “Have a package code?”.");
+  }
   if (promo.type !== "DISCOUNT") {
     throw new BillingError("NOT_A_DISCOUNT_CODE", "This code activates a plan directly. Use “Redeem” instead.");
   }
   if (promo.plans?.length && !promo.plans.includes(planCode)) {
     throw new BillingError("CODE_NOT_FOR_PLAN", `This code is valid for ${promo.plans.join(", ")} only`);
   }
+}
+
+function assertPackage(promo) {
+  if (promo.type !== "PACKAGE" || !promo.package) {
+    throw new BillingError("NOT_A_PACKAGE_CODE", promo.type === "DISCOUNT" ? "This is a discount code. Choose a plan and apply it at checkout." : "This code activates a plan directly. Use “Redeem” instead.");
+  }
+  const pkg = promo.package;
+  if (!pkg.name || !Number.isInteger(pkg.price_paise) || pkg.price_paise < 0 || !(pkg.duration_days > 0)) {
+    throw new BillingError("INVALID_CODE", "This code is invalid or has expired");
+  }
+}
+
+// What kind of code this is, for the upgrade page (nothing is reserved)
+async function describeCode(db, rawCode, { pharmacyId }) {
+  const promo = await findUsable(db, rawCode, { pharmacyId, allowOwnReservation: true });
+  return { code: promo.code, type: promo.type };
 }
 
 // Atomically claim one use of the code for this pharmacy.
@@ -136,6 +158,9 @@ async function releaseForOrder(db, orderId) {
  */
 async function redeemAccessCode(db, rawCode, { pharmacyId, userId }) {
   const promo = await findUsable(db, rawCode, { pharmacyId });
+  if (promo.type === "PACKAGE") {
+    throw new BillingError("PACKAGE_CODE", "This code is for a custom package. Enter it under “Have a package code?” to see it and pay.");
+  }
   if (promo.type !== "ACCESS") {
     throw new BillingError("NOT_AN_ACCESS_CODE", "This is a discount code. Choose a plan and apply it at checkout.");
   }
@@ -191,6 +216,8 @@ module.exports = {
   randomCode,
   findUsable,
   assertDiscountFor,
+  assertPackage,
+  describeCode,
   reserve,
   markRedeemedForOrder,
   releaseForOrder,

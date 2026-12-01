@@ -1,3 +1,4 @@
+import { requireFeature } from "../lib/features";
 export const formatDate = (dateString) => {
   if (!dateString) return "-";
   const date = new Date(dateString);
@@ -167,7 +168,10 @@ export const formatExpiryInput = (rawVal) => {
 // Phones: the camera-first scanner pages open in place (a new tab is awkward
 // on a phone); desktop keeps them in a separate tab next to the form
 export const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767.98px)").matches;
+// Plans without AI scanning get the upgrade offer instead
+const SCANNER_FEATURE = { "/scan": "ai.scan_purchase", "/scan-bill": "ai.scan_billing" };
 export const openScanner = (path) => {
+  if (SCANNER_FEATURE[path] && !requireFeature(SCANNER_FEATURE[path])) return;
   if (isPhone()) window.location.assign(path);
   else window.open(path, "_blank");
 };

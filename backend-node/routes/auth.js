@@ -1,4 +1,5 @@
 const express = require("express");
+const features = require("../services/access/features");
 const router = express.Router();
 const bcrypt = require("bcryptjs");
 const mongoose = require("mongoose");
@@ -44,7 +45,9 @@ const normalizePharmacy = (pharmacy) => ({
 });
 
 // The only user fields ever sent to the client.
-const publicUser = (user, pharmacy) => {
+// `resolved`: the pharmacy's features as the auth middleware worked them out
+// (fresher in the cloud); otherwise read from the pharmacy document
+const publicUser = (user, pharmacy, resolved = null) => {
   const subscription = subscriptions.describe(pharmacy?.subscription);
   const active = subscription.status === "ACTIVE" || subscription.status === "TRIAL";
   return {
@@ -71,6 +74,8 @@ const publicUser = (user, pharmacy) => {
       : null,
     // What this user may do (the server enforces the same rules)
     access: accessView(user),
+    // What the pharmacy may use: plan, custom package, DavaDesk's overrides
+    features: features.view(resolved || features.resolve(pharmacy)),
   };
 };
 
@@ -377,7 +382,7 @@ router.post("/login/continue", async (req, res, next) => {
 router.get("/me", auth, async (req, res, next) => {
   try {
     const pharmacy = await db().collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0 } });
-    res.json({ user: publicUser(req.user, pharmacy), pharmacy: normalizePharmacy(pharmacy), ...(await pharmaciesView(req.user, req.user.pharmacy_id)) });
+    res.json({ user: publicUser(req.user, pharmacy, req.features), pharmacy: normalizePharmacy(pharmacy), ...(await pharmaciesView(req.user, req.user.pharmacy_id)) });
   } catch (error) {
     next(error);
   }

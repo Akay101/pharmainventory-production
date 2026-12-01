@@ -11,7 +11,8 @@ const { audit, actorOf, parseBody } = require("../services/audit");
 
 router.use(resolveDbEnv);
 
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
+const setEndSchema = z.object({ ends_at: z.string().datetime(), reason: z.string().trim().min(3, "Add a short reason").max(300) });
 const extendSchema = z.object({ days: z.number().int().min(1).max(3650), reason: z.string().trim().max(300).default("") });
 const endSchema = z.object({ reason: z.string().trim().max(300).default("") });
 const changePlanSchema = z.object({ plan: z.enum(PLAN_CODES), reason: z.string().trim().max(300).default("") });
@@ -28,7 +29,7 @@ router.get("/", async (req, res, next) => {
     const earlyOnly = req.query.early_access === "1";
     const [pharmacies, owners] = await Promise.all([
       // Linked pharmacies (add-on) follow their account and are listed under it
-      req.db.collection("pharmacies").find({ $or: [{ account_id: { $exists: false } }, { account_id: null }, { $expr: { $eq: ["$account_id", "$id"] } }] }, { projection: { _id: 0, id: 1, name: 1, location: 1, subscription: 1, created_at: 1, trial_claimed_at: 1 } }).toArray(),
+      req.db.collection("pharmacies").find({ $or: [{ account_id: { $exists: false } }, { account_id: null }, { $expr: { $eq: ["$account_id", "$id"] } }] }, { projection: { _id: 0, id: 1, name: 1, location: 1, subscription: 1, created_at: 1, trial_claimed_at: 1, access_overrides: 1 } }).toArray(),
       req.db
         .collection("users")
         .find({ is_primary_admin: true }, { projection: { _id: 0, pharmacy_id: 1, name: 1, email: 1, mobile: 1 } })
@@ -64,6 +65,7 @@ router.get("/", async (req, res, next) => {
         .toArray();
       for (const r of reds) if (!earlyBy.has(r.pharmacy_id)) earlyBy.set(r.pharmacy_id, { code: r.code, at: r.created_at });
     }
+    const planNames = Object.fromEntries((await req.db.collection("plans").find({}, { projection: { _id: 0, code: 1, name: 1 } }).toArray()).map((p) => [p.code, p.name]));
     let rows = pharmacies.map((p) => ({
       pharmacy_id: p.id,
       pharmacy_name: p.name || "Unnamed",
@@ -72,6 +74,8 @@ router.get("/", async (req, res, next) => {
       created_at: p.created_at || null,
       trial_claimed_at: p.trial_claimed_at || null,
       subscription: subs.describe(p.subscription),
+      plan_name: p.subscription?.plan === "CUSTOM" ? p.subscription?.package?.name || "Custom package" : planNames[p.subscription?.plan] || p.subscription?.plan || null,
+      access_overrides: p.access_overrides ? (p.access_overrides.grant?.length || 0) + (p.access_overrides.revoke?.length || 0) : 0,
       addons: addonsBy.get(p.id) || null,
       early_access: earlyBy.get(p.id) || null,
     }));
@@ -99,7 +103,8 @@ router.get("/", async (req, res, next) => {
       const eb = b.subscription.ends_at ? new Date(b.subscription.ends_at).getTime() : Infinity;
       return ea - eb;
     });
-    res.json({ env: req.dbEnv, summary, total: rows.length, pharmacies: rows });
+    if (req.query.plan && req.query.plan !== "ALL") rows = rows.filter((r) => r.subscription.plan === req.query.plan);
+    res.json({ env: req.dbEnv, summary, total: rows.length, pharmacies: rows, plan_names: planNames });
   } catch (err) {
     next(err);
   }
@@ -174,6 +179,31 @@ router.post("/:pharmacyId/extend", async (req, res, next) => {
     const result = await subs.extend(req.db, { pharmacyId: pharmacy.id, days: d.days, actor: actorOf(req), reason: d.reason });
     await audit(req, "SUBSCRIPTION_EXTENDED", pharmacy.id, { days: d.days, reason: d.reason, ends_at: result.ends_at });
     res.json({ message: `Extended by ${d.days} day(s)`, subscription: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/subscriptions/:pharmacyId/set-end-date { ends_at, reason }
+// Any date, earlier or later; a past date ends the plan now
+router.post("/:pharmacyId/set-end-date", async (req, res, next) => {
+  try {
+    const d = parseBody(setEndSchema, req, res);
+    if (!d) return;
+    const pharmacy = await withPharmacy(req, res);
+    if (!pharmacy) return;
+    if (!pharmacy.subscription?.plan) return res.status(400).json({ error: "No plan to change. Use Grant instead." });
+    const from = pharmacy.subscription.ends_at || null;
+    let result;
+    try {
+      result = await subs.setEndDate(req.db, { pharmacyId: pharmacy.id, endsAt: d.ends_at, actor: actorOf(req), reason: d.reason });
+    } catch (err) {
+      if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+    await audit(req, "SUBSCRIPTION_END_DATE_SET", pharmacy.id, { from, to: d.ends_at, reason: d.reason, status: result.status });
+    const when = new Date(d.ends_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
+    res.json({ message: result.status === "EXPIRED" ? `Plan ended (end date set to ${when})` : `Plan now ends on ${when}`, subscription: result });
   } catch (err) {
     next(err);
   }

@@ -97,6 +97,8 @@ router.get("/metrics", async (req, res, next) => {
       ADVANCED: 0,
       AGENTIC: 0,
       COMPLETE: 0,
+      ESSENTIAL: 0,
+      CUSTOM: 0,
       PRO: 0,
       NONE: 0,
     };

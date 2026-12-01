@@ -9,6 +9,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { API } from "../App";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { requireFeature } from "../lib/features";
 
 const FIELDS = [
   ["salt", "Salt"],
@@ -59,6 +60,7 @@ export default function MissingDetailsDialog({ open, onOpenChange, onEdit, canEd
   };
 
   const aiFill = async (p) => {
+    if (!requireFeature("ai.enrich")) return;
     setBusy(p.id);
     try {
       const res = await axios.post(`${API}/medicines/enrich`, { product_name: p.name || p.product_name });
@@ -144,7 +146,7 @@ export default function MissingDetailsDialog({ open, onOpenChange, onEdit, canEd
                         variant="outline"
                         onClick={() => {
                           onOpenChange(false);
-                          navigate("/assistant", { state: { prompt: `What is the salt composition, manufacturer and pack size of ${p.name}?` } });
+                          if (requireFeature("ai.assistant")) navigate("/assistant", { state: { prompt: `What is the salt composition, manufacturer and pack size of ${p.name}?` } });
                         }}
                         className="h-7 rounded-lg px-2 text-[11px] font-bold"
                         title="Ask DavaDesk AI about this product"

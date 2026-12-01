@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import RxBuddy from "../mascot/RxBuddy";
 import { formatCombo } from "../../lib/shortcuts";
+import { requireFeature } from "../../lib/features";
 
 // Floating button that opens the full-screen assistant (also Alt/⌥ + J, a
 // global shortcut in DashboardLayout; Ctrl/⌘ + J is the browser's Downloads)
@@ -10,7 +11,7 @@ export default function AssistantLauncher() {
   return (
     <button
       type="button"
-      onClick={() => navigate("/assistant")}
+      onClick={() => requireFeature("ai.assistant") && navigate("/assistant")}
       title={`DavaDesk AI (${formatCombo("alt+j")})`}
       data-kbd={formatCombo("alt+j")}
       aria-label="Open DavaDesk AI"

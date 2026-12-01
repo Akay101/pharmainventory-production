@@ -3,11 +3,15 @@
 // Prices live in the `plans` collection (managed from the admin panel) in
 // paise. The client never sends an amount: every checkout is re-quoted here.
 const { BillingError } = require("./errors");
+const features = require("../access/features");
 
-// COMPLETE is the single launch plan; the older three stay for existing
-// subscribers and are switched off for new purchases (see ensureLaunchCatalogue).
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+// On sale: COMPLETE (everything) and ESSENTIAL, shown as "DavaDesk Basic" (the
+// whole app without AI). The older BASIC, ADVANCED and AGENTIC stay for
+// existing subscribers and are closed to new purchases (see ensureLaunchCatalogue).
+// What each plan includes is plans.access, a rule set on the feature tree.
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 const LAUNCH_PLAN = "COMPLETE";
+const ESSENTIAL_PLAN = "ESSENTIAL";
 const CONFIG_ID = "global";
 const PLANS_CACHE_MS = 30 * 1000;
 
@@ -34,15 +38,39 @@ const launchPlan = () => ({
     "AI bill scanning, assistant and WhatsApp sharing",
     "Every other feature, with free updates",
   ],
+  access: features.DEFAULT_PLAN_RULES.COMPLETE,
   highlight: true,
+  is_active: true,
+});
+
+// The full manual software, no AI (₹1,999 + GST a year)
+const essentialPlan = () => ({
+  code: ESSENTIAL_PLAN,
+  name: "DavaDesk Basic",
+  rank: 5,
+  price_paise: rupeesFromEnv("PLAN_ESSENTIAL_PRICE", 1999) * 100,
+  duration_days: 365,
+  description: "The complete pharmacy software without AI, for one pharmacy, for a year.",
+  features: [
+    "2 logins: one on a computer browser, one on a phone",
+    "Desktop app for offline billing, with free automatic cloud sync",
+    "1 pharmacist user login with access management",
+    "Billing, purchases, inventory, expiry and returns",
+    "Customers, suppliers, credit ledgers and reports",
+    "WhatsApp bill sharing, CSV invoice import",
+    "No AI features: upgrade to Complete any time, paying only the difference",
+  ],
+  access: features.DEFAULT_PLAN_RULES.ESSENTIAL,
+  highlight: false,
   is_active: true,
 });
 
 const defaultPlans = () => [
   launchPlan(),
+  essentialPlan(),
   {
     code: "BASIC",
-    name: "Basic",
+    name: "Basic (old plan)",
     rank: 1,
     price_paise: rupeesFromEnv("PLAN_BASIC_PRICE", 2499) * 100,
     duration_days: 365,
@@ -203,7 +231,9 @@ const clampGst = (v) => {
 };
 const gstOn = (taxablePaise, gstPercent) => Math.round((taxablePaise * clampGst(gstPercent)) / 100);
 
-function priceBreakdown(plan, offer, promo, now = new Date(), gstPercent = 18) {
+// credit: { credit_paise, ... } unused value of the current plan (upgrades), taken
+// off after offers and codes. Whatever doesn't fit becomes extra days.
+function priceBreakdown(plan, offer, promo, now = new Date(), gstPercent = 18, credit = null) {
   const base = plan.price_paise;
   let offerDiscount = 0;
   let appliedOffer = null;
@@ -220,18 +250,35 @@ function priceBreakdown(plan, offer, promo, now = new Date(), gstPercent = 18) {
     appliedPromo = { code: promo.code, type: promo.discount.type, value: promo.discount.value, discount_paise: promoDiscount };
   }
 
-  const taxable = afterOffer - promoDiscount;
+  const afterPromo = afterOffer - promoDiscount;
+  let upgrade = null;
+  let taxable = afterPromo;
+  if (credit && credit.credit_paise > 0) {
+    const applied = Math.min(credit.credit_paise, afterPromo);
+    const leftover = credit.credit_paise - applied;
+    const extraDays = leftover > 0 && plan.price_paise > 0 ? Math.floor((leftover / plan.price_paise) * plan.duration_days) : 0;
+    taxable = afterPromo - applied;
+    upgrade = { ...credit, applied_paise: applied, extra_days: extraDays };
+  }
   const gst = gstOn(taxable, gstPercent);
   return {
     base_paise: base,
     offer: appliedOffer,
     promo: appliedPromo,
+    upgrade_credit: upgrade,
     taxable_paise: taxable,
     gst_percent: clampGst(gstPercent),
     gst_paise: gst,
     // What is charged: the taxable value plus GST
     amount_paise: taxable + gst,
   };
+}
+
+// What a plan includes, in words, and whether it has AI
+function planAccessView(plan) {
+  const rules = features.planRulesFor(plan.code, plan.access || null);
+  const r = features.resolve({ subscription: { plan: plan.code }, plan_access: { plan: plan.code, rules } });
+  return { includes_ai: features.AI_LEAVES.some((l) => r.granted.has(l)), includes: features.describeRules(rules) };
 }
 
 async function getDisplay(db) {
@@ -251,7 +298,7 @@ async function getPublicPlans(db) {
       launch_label: display.label || "Launching soon",
       plans: plans
         .filter((p) => p.is_active)
-        .map((p) => ({ code: p.code, name: p.name, rank: p.rank, description: p.description, features: p.features || [], highlight: !!p.highlight, duration_days: p.duration_days })),
+        .map((p) => ({ code: p.code, name: p.name, rank: p.rank, description: p.description, features: p.features || [], highlight: !!p.highlight, duration_days: p.duration_days, ...planAccessView(p) })),
       offer: null,
       trial: (() => {
         const t = { ...defaultPricingConfig().trial, ...(config.trial || {}) };
@@ -271,6 +318,7 @@ async function getPublicPlans(db) {
         features: p.features || [],
         highlight: !!p.highlight,
         duration_days: p.duration_days,
+        ...planAccessView(p),
         ...priceBreakdown(p, config.offer, null, now, config.gst_percent ?? 18),
       })),
     gst_percent: clampGst(config.gst_percent ?? 18),
@@ -335,6 +383,7 @@ async function ensureLaunchCatalogue(db) {
     await db.collection("plans").insertMany(defaultPlans().map((p) => ({ ...p, created_at: new Date(), updated_at: new Date() }))).catch((err) => {
       if (err.code !== 11000) throw err;
     });
+    await ensurePlanAccess(db);
     invalidatePricingCache();
     return { created: true };
   }
@@ -353,8 +402,55 @@ async function ensureLaunchCatalogue(db) {
     console.log("[Billing] Launch plan added; older plans closed to new purchases");
   }
   await applyPriceRevision(db);
+  await ensurePlanAccess(db);
   invalidatePricingCache();
   return { created: !!res.upsertedCount };
+}
+
+// The Basic plan and plan contents (feature rules), added once per environment.
+// Plans without rules get their built-in ones; the old BASIC is renamed so it
+// can't be mistaken for the new Basic in lists.
+async function ensurePlanAccess(db) {
+  const now = new Date();
+  const added = await db.collection("plans").updateOne(
+    { code: ESSENTIAL_PLAN },
+    { $setOnInsert: { ...essentialPlan(), access_version: 1, created_at: now, updated_at: now } },
+    { upsert: true }
+  );
+  if (added.upsertedCount) console.log("[Billing] DavaDesk Basic plan added (no AI)");
+  for (const code of PLAN_CODES) {
+    await db.collection("plans").updateOne(
+      { code, access: { $exists: false } },
+      { $set: { access: features.DEFAULT_PLAN_RULES[code] || features.emptyRules(), access_version: 1, updated_at: now } }
+    );
+  }
+  await db.collection("plans").updateOne({ code: "BASIC", name: "Basic", is_active: false }, { $set: { name: "Basic (old plan)", updated_at: now } });
+  await syncPlanAccess(db);
+}
+
+/**
+ * Bring every pharmacy's copy of its plan's rules up to date (pharmacies
+ * .plan_access, read by the desktop app offline). Runs at start-up and from
+ * the cron, which catches anything a direct refresh missed.
+ */
+async function syncPlanAccess(db) {
+  const plans = await db.collection("plans").find({}, { projection: { _id: 0, code: 1, access: 1, access_version: 1 } }).toArray();
+  let changed = 0;
+  for (const plan of plans) {
+    const version = plan.access_version || 1;
+    const planAccess = { plan: plan.code, rules: features.planRulesFor(plan.code, plan.access || null), version, synced_at: new Date() };
+    const r = await db.collection("pharmacies").updateMany(
+      { "subscription.plan": plan.code, $or: [{ "plan_access.plan": { $ne: plan.code } }, { "plan_access.version": { $ne: version } }] },
+      { $set: { plan_access: planAccess } }
+    );
+    changed += r.modifiedCount || 0;
+  }
+  // Custom packages carry their own rules; the plan layer stays empty
+  const c = await db.collection("pharmacies").updateMany(
+    { "subscription.plan": "CUSTOM", "plan_access.plan": { $ne: "CUSTOM" } },
+    { $set: { plan_access: { plan: "CUSTOM", rules: features.emptyRules(), version: 1, synced_at: new Date() } } }
+  );
+  return changed + (c.modifiedCount || 0);
 }
 
 // Pre-launch revision: extra users ₹199/month (₹1,990/year), linked pharmacy
@@ -393,6 +489,8 @@ async function getOffer(db) {
 module.exports = {
   PLAN_CODES,
   LAUNCH_PLAN,
+  ESSENTIAL_PLAN,
+  planAccessView,
   defaultAddons,
   defaultInvoiceConfig,
   getGstPercent,
@@ -402,6 +500,7 @@ module.exports = {
   gstOn,
   clampGst,
   ensureLaunchCatalogue,
+  syncPlanAccess,
   CONFIG_ID,
   defaultPlans,
   defaultPricingConfig,

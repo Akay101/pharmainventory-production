@@ -56,6 +56,7 @@ import { toast } from "sonner";
 import { DOWNLOADS_ENABLED, IS_DESKTOP, signOutDesktop, useDesktopStatus, useOnlineFeatures } from "../lib/desktop";
 import DesktopChoiceDialog from "./DesktopChoiceDialog";
 import AssistantLauncher from "./assistant/AssistantLauncher";
+import { requireFeature } from "../lib/features";
 import PlanBadge from "./PlanBadge";
 import NotificationCenter from "./NotificationCenter";
 import { BroadcastProvider, BroadcastBannerSlot } from "./broadcast/BroadcastProvider";
@@ -156,7 +157,7 @@ function HeaderCredits() {
   if (!data?.wallet) return null;
   return (
     <span data-tour="credits" className="flex">
-      <CreditsPill wallet={data.wallet} onOpen={() => setOpen(true)} />
+      <CreditsPill wallet={data.wallet} onOpen={() => requireFeature("ai.credits") && setOpen(true)} />
       <CreditsSheet open={open} onClose={() => setOpen(false)} data={data} refresh={refresh} />
     </span>
   );
@@ -197,7 +198,7 @@ const code_plan = (n) => (/^DavaDesk/.test(n) ? n : `${n} Plan`);
 const planLabel = (user) => {
   if (IS_DESKTOP) return "Desktop";
   const sub = user?.subscription;
-  const name = (code) => PLAN_NAMES[code] || code;
+  const name = (code) => (code === "CUSTOM" ? sub?.package_name || PLAN_NAMES.CUSTOM : PLAN_NAMES[code] || code);
   if (sub?.status === "TRIAL") return `${name(sub.plan)} Trial · ${sub.days_left}d left`;
   if (user?.subscription_plan) return code_plan(name(user.subscription_plan));
   return "No active plan";
@@ -249,7 +250,7 @@ export default function DashboardLayout() {
     ...filteredItems
       .filter((item) => item.shortcut)
       .map((item) => ({ combo: item.shortcut, label: item.label, group: "Go to", run: () => navigate(item.path) })),
-    ...(can("assistant", "read") ? [{ combo: "alt+j", label: "DavaDesk AI", group: "Go to", run: () => navigate("/assistant") }] : []),
+    ...(can("assistant", "read") ? [{ combo: "alt+j", label: "DavaDesk AI", group: "Go to", run: () => requireFeature("ai.assistant") && navigate("/assistant") }] : []),
     {
       combo: "alt+n",
       label: "New (bill, purchase, note… on this page; else a new bill)",
@@ -280,7 +281,7 @@ export default function DashboardLayout() {
         btn.click();
       },
     },
-    { combo: "alt+l", label: "Recent activity panel", run: () => toggleActivity() },
+    ...(can("activities", "read") ? [{ combo: "alt+l", label: "Recent activity panel", run: () => toggleActivity() }] : []),
   ];
 
   // Listen to dark/light theme mutations
@@ -345,6 +346,8 @@ export default function DashboardLayout() {
     updateSetting("theme", nextDark ? "dark" : "light");
   };
 
+  // The activity log can be off for this user or the pharmacy (an open panel remembered from before stays shut)
+  const canActivity = can("activities", "read");
   const toggleActivity = () => {
     const nextOpen = !activityOpen;
     setActivityOpen(nextOpen);
@@ -515,7 +518,7 @@ export default function DashboardLayout() {
               {/* Phone: DavaDesk AI lives in the header instead of a floating bubble */}
               {onlineFeatures && can("assistant", "read") && <button
                 type="button"
-                onClick={() => navigate("/assistant")}
+                onClick={() => requireFeature("ai.assistant") && navigate("/assistant")}
                 aria-label="Open DavaDesk AI"
                 data-tour="assistant-mobile"
                 className="md:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-border/60 active:scale-95"
@@ -544,8 +547,8 @@ export default function DashboardLayout() {
               {/* Notification Center */}
               <NotificationCenter />
 
-              {/* Recent Activity Panel Toggle */}
-              <Button
+              {/* Recent Activity Panel Toggle (only with the activity log) */}
+              {can("activities", "read") && <Button
                 variant="ghost"
                 size="icon"
                 onClick={toggleActivity}
@@ -558,7 +561,7 @@ export default function DashboardLayout() {
                 data-kbd={formatCombo("alt+l")}
               >
                 <Activity className="w-4.5 h-4.5 text-foreground dark:text-foreground transition-transform duration-200 group-hover:scale-110" />
-              </Button>
+              </Button>}
               </div>
 
               {/* User Avatar & Dropdown Menu */}
@@ -666,7 +669,7 @@ export default function DashboardLayout() {
           </main>
 
           {/* Activity Sidebar overlay backdrop */}
-          {activityOpen && (
+          {activityOpen && canActivity && (
             <div
               className="fixed inset-0 z-45 bg-black/40 transition-opacity duration-300 md:hidden"
               onClick={closeActivity}
@@ -676,11 +679,11 @@ export default function DashboardLayout() {
           {/* Activity Sidebar drawer panel overlay */}
           <div
             className={`fixed right-0 top-0 bottom-0 z-50 shadow-2xl transition-transform duration-300 ease-in-out transform activity-sidebar ${
-              activityOpen ? "translate-x-0" : "translate-x-full"
+              activityOpen && canActivity ? "translate-x-0" : "translate-x-full"
             }`}
           >
             <RecentActivitySidebar
-              open={activityOpen}
+              open={activityOpen && canActivity}
               onClose={closeActivity}
             />
           </div>
@@ -694,7 +697,7 @@ export default function DashboardLayout() {
           items={filteredItems}
           isActive={checkIsActive}
           onLogout={handleLogout}
-          onOpenActivity={() => !activityOpen && toggleActivity()}
+          onOpenActivity={canActivity ? () => !activityOpen && toggleActivity() : null}
           pharmacy={pharmacy}
           planLabel={planLabel(user)}
           isDark={isDark}

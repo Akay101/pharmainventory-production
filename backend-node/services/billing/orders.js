@@ -17,6 +17,7 @@ const creditConfig = require("../credits/config");
 const creditWallet = require("../credits/wallet");
 const invoices = require("./invoices");
 const gst = require("./gst");
+const features = require("../access/features");
 
 const ORDER_TTL_MS = 30 * 60 * 1000;
 
@@ -66,6 +67,35 @@ async function billingProfile(db, pharmacy, input, user = null) {
   return profile;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Unused value of the current paid plan, for moving to a different plan or a
+ * custom package: what was paid before GST x unused days / days bought. null for
+ * trials, free grants, the same plan (its days carry over instead) and lapsed plans.
+ */
+function upgradeCredit(current, targetCode, now = new Date()) {
+  if (!subscriptions.isActive(current, now) || current.kind !== "PAID") return null;
+  if (current.plan === targetCode && targetCode !== "CUSTOM") return null;
+  const ends = new Date(current.ends_at).getTime();
+  const starts = new Date(current.starts_at || now).getTime();
+  const span = Math.max(1, Math.round((ends - starts) / DAY_MS));
+  const term = current.term_days || span;
+  const paidDays = current.paid_days || span;
+  const daysLeft = Math.min(paidDays, Math.max(0, Math.floor((ends - now.getTime()) / DAY_MS)));
+  const gstPct = current.gst_percent ?? 18;
+  const paid = current.taxable_paise ?? Math.round(((current.amount_paise || 0) * 100) / (100 + gstPct));
+  if (!(paid > 0) || !(daysLeft > 0)) return null;
+  return {
+    from_plan: current.plan,
+    from_name: current.plan === "CUSTOM" ? current.package?.name || "Custom package" : null,
+    days_left: daysLeft,
+    term_days: term,
+    paid_taxable_paise: paid,
+    credit_paise: Math.floor((paid * daysLeft) / term),
+  };
+}
+
 async function planContext(db, { pharmacy, planCode, promoCode, allowOwnReservation = false }) {
   const plan = await pricing.requireActivePlan(db, planCode);
   const current = pharmacy.subscription || null;
@@ -88,19 +118,54 @@ async function planContext(db, { pharmacy, planCode, promoCode, allowOwnReservat
 
   const offer = await pricing.getOffer(db);
   const gstPercent = await pricing.getGstPercent(db);
-  const breakdown = pricing.priceBreakdown(plan, offer, promo, new Date(), gstPercent);
-  const credit = subscriptions.creditDays(current, plan);
-  return { plan, promo, breakdown, credit };
+  const up = upgradeCredit(current, plan.code);
+  if (up) up.from_name = up.from_name || (await pricing.getPlan(db, up.from_plan))?.name || up.from_plan;
+  const breakdown = pricing.priceBreakdown(plan, offer, promo, new Date(), gstPercent, up);
+  // An upgrade takes the unused value off the price; otherwise unused days carry over
+  const credit = up ? breakdown.upgrade_credit.extra_days : subscriptions.creditDays(current, plan);
+  return { plan, promo, breakdown, credit, upgrade: !!up };
 }
 
-async function quote(db, { pharmacy, planCode, promoCode }) {
-  const { plan, breakdown, credit } = await planContext(db, { pharmacy, planCode, promoCode, allowOwnReservation: true });
+// A custom package from a PACKAGE code: its own price, length and features
+async function packageContext(db, { pharmacy, promoCode, allowOwnReservation = false }) {
+  if (!promoCode) throw new BillingError("INVALID_CODE", "Enter your package code");
+  const promo = await promos.findUsable(db, promoCode, { pharmacyId: pharmacy.id, allowOwnReservation });
+  promos.assertPackage(promo);
+  const pkg = promo.package;
+  const plan = {
+    code: "CUSTOM",
+    name: pkg.name,
+    rank: 0,
+    price_paise: pkg.price_paise,
+    duration_days: pkg.duration_days,
+    package: { name: pkg.name, description: pkg.description || "", rules: features.cleanRules(pkg.rules), code: promo.code },
+  };
+  const current = pharmacy.subscription || null;
+  const gstPercent = await pricing.getGstPercent(db);
+  const up = upgradeCredit(current, "CUSTOM");
+  if (up) up.from_name = up.from_name || (await pricing.getPlan(db, up.from_plan))?.name || up.from_plan;
+  // The package price is fixed by DavaDesk: no store-wide offer on top
+  const breakdown = pricing.priceBreakdown(plan, null, null, new Date(), gstPercent, up);
+  const credit = up ? breakdown.upgrade_credit.extra_days : 0;
+  return { plan, promo, breakdown, credit, upgrade: !!up };
+}
+
+const contextFor = (db, { pharmacy, planCode, promoCode, packageCode, allowOwnReservation = false }) =>
+  packageCode ? packageContext(db, { pharmacy, promoCode: packageCode, allowOwnReservation }) : planContext(db, { pharmacy, planCode, promoCode, allowOwnReservation });
+
+function quoteView(plan, breakdown, credit) {
   return {
     plan: { code: plan.code, name: plan.name, duration_days: plan.duration_days },
+    ...(plan.package ? { package: { name: plan.package.name, description: plan.package.description, code: plan.package.code, includes: features.describeRules(plan.package.rules), includes_ai: features.has(features.resolve({ subscription: { plan: "CUSTOM", package: plan.package } }), "ai") } } : {}),
     ...breakdown,
     credit_days: credit,
     total_days: plan.duration_days + credit,
   };
+}
+
+async function quote(db, { pharmacy, planCode, promoCode, packageCode = null }) {
+  const { plan, breakdown, credit } = await contextFor(db, { pharmacy, planCode, promoCode, packageCode, allowOwnReservation: true });
+  return quoteView(plan, breakdown, credit);
 }
 
 // A new checkout replaces an unfinished one of the same kind (plan or credits)
@@ -117,15 +182,15 @@ async function supersedeOpenOrders(db, pharmacyId, purpose = null) {
   }
 }
 
-async function createCheckout(db, { user, pharmacy, planCode, promoCode, billing = null }) {
+async function createCheckout(db, { user, pharmacy, planCode, promoCode, packageCode = null, billing = null }) {
   if (user.role !== "ADMIN") {
     throw new BillingError("OWNER_ONLY", "Only the pharmacy admin can manage the subscription", 403);
   }
   // Validate cheaply first (own pending reservation allowed), then release
   // any open checkout so its reserved code can be claimed again here.
-  await planContext(db, { pharmacy, planCode, promoCode, allowOwnReservation: true });
+  await contextFor(db, { pharmacy, planCode, promoCode, packageCode, allowOwnReservation: true });
   await supersedeOpenOrders(db, pharmacy.id);
-  const { plan, promo, breakdown, credit } = await planContext(db, { pharmacy, planCode, promoCode });
+  const { plan, promo, breakdown, credit, upgrade } = await contextFor(db, { pharmacy, planCode, promoCode, packageCode });
   const profile = breakdown.amount_paise > 0 ? await billingProfile(db, pharmacy, billing, user) : null;
   const phone = profile?.phone || null;
 
@@ -136,13 +201,16 @@ async function createCheckout(db, { user, pharmacy, planCode, promoCode, billing
     pharmacy_id: pharmacy.id,
     user_id: user.id,
     plan: plan.code,
-    plan_snapshot: { code: plan.code, name: plan.name, price_paise: plan.price_paise, duration_days: plan.duration_days, rank: plan.rank },
+    plan_snapshot: { code: plan.code, name: plan.name, price_paise: plan.price_paise, duration_days: plan.duration_days, rank: plan.rank, ...(plan.package ? { package: plan.package } : {}) },
     pricing: breakdown,
     tax: { gst_percent: breakdown.gst_percent, gst_paise: breakdown.gst_paise, taxable_paise: breakdown.taxable_paise },
     billing_profile: profile,
     account_id: pharmacy.id,
     amount_paise: breakdown.amount_paise,
     credit_days_quoted: credit,
+    // An upgrade's credit is already off the price: no day credit on activation
+    credit_mode: upgrade ? "none" : "days",
+    upgrade_from: upgrade ? breakdown.upgrade_credit.from_plan : null,
     promo_code: promo?.code || null,
     status: "CREATED",
     gateway: breakdown.amount_paise > 0 ? "CASHFREE" : "NONE",
@@ -208,6 +276,9 @@ async function savedProfile(db, pharmacy) {
 // on the order, so later price changes don't affect a payment in flight.
 async function createCreditCheckout(db, { user, pharmacy, packId, billing = null }) {
   if (user.role !== "ADMIN") throw new BillingError("OWNER_ONLY", "Only the pharmacy admin can buy credits. Ask your admin to top up.", 403);
+  // Credits are only of use with AI in the plan
+  const aiOk = await require("../access/entitlements").allows(db, pharmacy.account_id || pharmacy.id, "ai.credits.use");
+  if (!aiOk.ok) throw new BillingError("FEATURE_LOCKED", aiOk.body.detail, 403);
   const cfg = await creditConfig.getConfig(db);
   const pack = (cfg.packs || []).find((p) => p.id === packId && p.active !== false);
   if (!pack) throw new BillingError("PACK_NOT_FOUND", "That credit pack isn't available any more. Refresh and pick another.", 404);
@@ -340,13 +411,19 @@ async function afterSettle(db, order, result) {
 
 async function settlePlan(db, order, { source, paymentId }) {
   const snap = order.plan_snapshot;
+  const up = order.pricing?.upgrade_credit || null;
   const result = await subscriptions.activate(db, {
     pharmacyId: order.pharmacy_id,
-    plan: { code: snap.code, price_paise: snap.price_paise, duration_days: snap.duration_days },
-    days: snap.duration_days,
+    plan: { code: snap.code, price_paise: snap.price_paise, duration_days: snap.duration_days, ...(snap.package ? { package: snap.package } : {}) },
+    // Credit worth more than the new price comes as extra days
+    days: snap.duration_days + (order.credit_mode === "none" && up ? up.extra_days || 0 : 0),
+    creditMode: order.credit_mode === "none" ? "none" : "days",
     kind: "PAID",
     sourceRef: `order:${order.order_id}`,
     amountPaise: order.amount_paise,
+    // The term's value before GST, the credit included: what a later move credits
+    taxablePaise: (order.pricing?.taxable_paise ?? order.amount_paise) + (up?.applied_paise || 0),
+    gstPercent: order.pricing?.gst_percent ?? 18,
     actor: { user_id: order.user_id },
     meta: { order_id: order.order_id, payment_id: paymentId, source, promo_code: order.promo_code },
   });
@@ -453,4 +530,4 @@ async function reconcile(db) {
   return { checked: candidates.length, activated: changed };
 }
 
-module.exports = { quote, createCheckout, createCreditCheckout, finalizeOrder, reconcile, settlePaid, billingProfile, openGatewayOrder, supersedeOpenOrders, newOrderId, ORDER_TTL_MS, customerPhone };
+module.exports = { upgradeCredit, quote, createCheckout, createCreditCheckout, finalizeOrder, reconcile, settlePaid, billingProfile, openGatewayOrder, supersedeOpenOrders, newOrderId, ORDER_TTL_MS, customerPhone };

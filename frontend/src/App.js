@@ -3,7 +3,7 @@ import { switchTheme } from "./lib/themeTransition";
 import DesktopAuthorizePage from "./pages/DesktopAuthorizePage";
 import DownloadPage from "./pages/DownloadPage";
 import SyncCenterPage from "./pages/SyncCenterPage";
-import { useState, useEffect, useRef, createContext, useContext } from "react";
+import { useState, useEffect, useRef, useMemo, createContext, useContext } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -53,6 +53,8 @@ import { GuideProvider, GuideStage } from "./components/guide/GuideProvider";
 import { getPageTitle } from "./hooks/useDocumentTitle";
 import { deviceProof, proofActionFor, setServerTime } from "./lib/deviceIdentity";
 import { RequireAccess } from "./components/access/Can";
+import FeatureLockedDialog from "./components/access/FeatureLockedDialog";
+import { setFeatureState, moduleAllows, hasFeature, showLocked } from "./lib/features";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
@@ -306,13 +308,19 @@ const AuthProvider = ({ children }) => {
     return response.data.user;
   };
 
-  // Access changes made by the owner reach an open app: when the server says
-  // no, and when the tab comes back after a while, re-read this user's access
-  const lastAccessCheck = useRef(Date.now());
+  // The pharmacy's features (plan, package, DavaDesk's overrides), for the
+  // screens; set during render so every child sees the same state
+  useMemo(() => setFeatureState(user?.features || null), [user?.features]); // eslint-disable-line
+
+  // Access changes made by the owner or by DavaDesk reach an open app: when the
+  // server says no, and when the tab comes back after a while, re-read access
+  const lastAccessCheck = useRef(0);
   useEffect(() => {
-    if (!user || user.access?.full) return undefined;
+    if (!user) return undefined;
     const recheck = (force) => {
-      if (!force && Date.now() - lastAccessCheck.current < 60 * 1000) return;
+      // A refusal re-reads at once, but at most every 15 seconds: refused calls
+      // that come back after the re-read must not start a loop through /auth/me
+      if (Date.now() - lastAccessCheck.current < (force ? 15 * 1000 : 60 * 1000)) return;
       lastAccessCheck.current = Date.now();
       fetchUser().catch(() => {});
     };
@@ -326,7 +334,7 @@ const AuthProvider = ({ children }) => {
       document.removeEventListener("visibilitychange", onVisible);
       clearInterval(t);
     };
-  }, [user?.id, user?.access?.full]); // eslint-disable-line
+  }, [user?.id]); // eslint-disable-line
 
   // Work in another pharmacy of the account. The page reloads so nothing on
   // screen belongs to the previous pharmacy.
@@ -384,10 +392,19 @@ const AuthProvider = ({ children }) => {
   };
 
   // Permission check for showing/hiding UI (the server enforces the same)
+  // AI pages stay visible on plans without AI: opening one offers the upgrade.
+  // Other modules switched off for the pharmacy are hidden like a user's own.
+  const AI_MODULES = ["assistant", "imports"];
   const can = (module, action = "read") => {
     const a = user?.access;
-    if (!a || a.full) return true;
-    return a.modules?.[module]?.[action] === true;
+    const userCan = !a || a.full || a.modules?.[module]?.[action] === true;
+    if (!userCan) return false;
+    return AI_MODULES.includes(module) || moduleAllows(module, action);
+  };
+  // The user's own access only (route guards show the locked page for the rest)
+  const userCan = (module, action = "read") => {
+    const a = user?.access;
+    return !a || a.full || a.modules?.[module]?.[action] === true;
   };
   // A behaviour rule on this user (no_credit_billing, max_discount_percent, ...), or null
   const rule = (key) => {
@@ -421,6 +438,8 @@ const AuthProvider = ({ children }) => {
     activePharmacyId,
     switchPharmacy,
     can,
+    userCan,
+    has: hasFeature,
     rule,
     isOwner: !!user?.is_primary_admin,
     fetchUser,
@@ -539,6 +558,15 @@ axios.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // Not in the pharmacy's plan, or switched off by DavaDesk: offer the upgrade
+    // (or say so), and re-read what the pharmacy has
+    if (status === 403 && code === "FEATURE_LOCKED") {
+      if (!originalRequest?._quietLock) showLocked(error.response.data);
+      error.permissionToastShown = true;
+      window.dispatchEvent(new Event("access-changed"));
+      return Promise.reject(error);
+    }
+
     // Access management: one clear message, whichever page asked
     if (status === 403 && (code === "PERMISSION_DENIED" || code === "ACTION_BLOCKED")) {
       toast.error(error.response.data.detail, { id: `perm-${code}` });
@@ -609,6 +637,7 @@ function App() {
       </div> */}
       <BrowserRouter>
         <NavigationHandler />
+        <FeatureLockedDialog />
         <DesktopRouteGuard />
         <PageTitleHandler />
         <GuideProvider>
@@ -637,7 +666,7 @@ function App() {
             path="/scan"
             element={
               <ProtectedRoute>
-                <RequireAccess module="purchases" action="create">
+                <RequireAccess module="purchases" action="create" feature="ai.scan_purchase" title="AI scanning">
                   <ScannerPage />
                 </RequireAccess>
               </ProtectedRoute>
@@ -647,7 +676,7 @@ function App() {
             path="/assistant"
             element={
               <ProtectedRoute>
-                <RequireAccess module="assistant">
+                <RequireAccess module="assistant" title="DavaDesk AI">
                   <GuideStage>
                     <AssistantPage />
                   </GuideStage>
@@ -659,7 +688,7 @@ function App() {
             path="/scan-bill"
             element={
               <ProtectedRoute>
-                <RequireAccess module="billing" action="create">
+                <RequireAccess module="billing" action="create" feature="ai.scan_billing" title="Scan to bill">
                   <BillingScannerPage />
                 </RequireAccess>
               </ProtectedRoute>

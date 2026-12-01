@@ -52,6 +52,33 @@
         "cd /Users/abcom/Documents/pharmalogy-app/frontend && REACT_APP_BACKEND_URL=http://localhost:8096 PORT=3096 BROWSER=none WDS_SOCKET_PORT=3096 npx craco start"
       ],
       "port": 3096
+    },
+    {
+      "name": "plans-preview-api",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/pharmalogy-app/desktop && ELECTRON_RUN_AS_NODE=1 npx electron /private/tmp/claude-501/-Users-abcom-Documents-pharmalogy-app/aac5782d-6307-4293-bd7e-67ed8c3a7ad8/scratchpad/preview-server.js"
+      ],
+      "port": 8097
+    },
+    {
+      "name": "plans-preview-app",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/pharmalogy-app/frontend && REACT_APP_BACKEND_URL=http://localhost:8097 PORT=3097 BROWSER=none WDS_SOCKET_PORT=3097 npx craco start"
+      ],
+      "port": 3097
+    },
+    {
+      "name": "plans-preview-admin",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/abcom/Documents/pharmalogy-app/admin-frontend && ADMIN_BASE_URL=http://localhost:8098/api VITE_ADMIN_BASE_URL=http://localhost:8098/api npx vite --port 5197 --strictPort"
+      ],
+      "port": 5197
     }
   ]
 }

@@ -148,6 +148,7 @@ async function prepare(db, job, file, { fresh }) {
           entity: job.entity,
           rows: sheet.rows,
           actor: job.created_by,
+          pharmacyId: job.pharmacy_id,
           jobId: job.id,
           fresh,
           onStage: (label) => stage("analysing", { step: "analysing", label }),

@@ -440,7 +440,7 @@ async function checkLimits(db, actor, jobId) {
  * Works out a sheet's layout: a saved one if the headings are known, else AI.
  * Returns { spec, applied, quality, source: "saved"|"ai", usage: {calls, input_tokens, output_tokens, usd, inr, model}, attempts }.
  */
-async function readLayout(db, { entity, rows, actor, jobId, fresh = false, onStage = () => {} }) {
+async function readLayout(db, { entity, rows, actor, pharmacyId = null, jobId, fresh = false, onStage = () => {} }) {
   if (!fresh) {
     const saved = await savedLayout(db, entity, rows);
     if (saved) {
@@ -452,6 +452,12 @@ async function readLayout(db, { entity, rows, actor, jobId, fresh = false, onSta
     }
   }
   if (!process.env.GEMINI_API_KEY && !process.env.EMERGENT_LLM_KEY) throw new LayoutError("AI isn't set up on this server (no Gemini key).", "config");
+  // A pharmacy's own import needs AI data import in its plan (DavaDesk's team
+  // importing for a pharmacy, with the service token, is DavaDesk's own work)
+  if (actor?.type === "user" && pharmacyId) {
+    const ok = await require("../access/entitlements").allows(db, pharmacyId, "ai.data_import.use");
+    if (!ok.ok) throw new LayoutError(ok.body.detail, "plan");
+  }
   const limited = await checkLimits(db, actor, jobId);
   if (limited) throw new LayoutError(limited, "limit");
 

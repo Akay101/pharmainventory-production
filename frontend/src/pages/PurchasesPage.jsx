@@ -143,6 +143,7 @@ import { ItemLabelsDialog } from "../components/ItemQr";
 import ProductCatalogModal from "../components/ProductCatalogModal";
 import DuplicateProductsDialog, { useDuplicateCount } from "../components/DuplicateProducts";
 import Glider from "../components/motion/Glider";
+import { hasFeature, requireFeature } from "../lib/features";
 
 const PACK_TYPES = ["Strip", "Bottle", "Tube", "Packet", "Box", "Unit"];
 
@@ -3598,7 +3599,8 @@ export default function PurchasesPage() {
     setShowSuggestions(false);
     setHighlightedSuggestionIndex(-1);
 
-    // 2. Force authoritative AI fetch
+    // 2. Force authoritative AI fetch (plans with AI medicine details only)
+    if (!hasFeature("ai.enrich")) return;
     try {
       setIsAiLoading(true);
       const res = await axios.post(`${API}/medicines/enrich`, {
@@ -3630,6 +3632,7 @@ export default function PurchasesPage() {
   };
 
   const handleAutofillWithAI = async () => {
+    if (!requireFeature("ai.enrich")) return;
     if (!onlineFeatures) {
       toast.info("AI autofill needs internet. You can type the details by hand.");
       return;
@@ -3896,7 +3899,7 @@ export default function PurchasesPage() {
             (!item.salt_composition || !asText(item.salt_composition).trim()) ||
             (!item.manufacturer || !asText(item.manufacturer).trim())
         );
-        if (missingCandidates.length > 0) {
+        if (missingCandidates.length > 0 && hasFeature("ai.enrich")) {
           try {
             await Promise.all(
               missingCandidates.map(async (cItem) => {
