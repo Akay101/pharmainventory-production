@@ -97,6 +97,30 @@ function wrap(doc, text, width, max = 3) {
   return lines;
 }
 
+// Every line of the text (no cap): numbered terms, hanging indent for wrapped lines
+function termLines(doc, points, width) {
+  const out = [];
+  points.forEach((point, i) => {
+    const head = `${i + 1}. `;
+    const indent = doc.widthOfString(head);
+    const words = String(point).split(/\s+/).filter(Boolean);
+    let line = head;
+    let first = true;
+    for (const w of words) {
+      const next = line === head || line === "" ? `${line}${w}` : `${line} ${w}`;
+      const room = first ? width : width - indent;
+      if (doc.widthOfString(next) <= room || line === head || line === "") line = next;
+      else {
+        out.push({ text: line, indent: first ? 0 : indent });
+        first = false;
+        line = w;
+      }
+    }
+    if (line && line !== head) out.push({ text: line, indent: first ? 0 : indent });
+  });
+  return out;
+}
+
 function putText(doc, text, x, y, { size = 8, bold = false, color = INK, width, align = "left", shrink = false } = {}) {
   setFont(doc, size, bold).fillColor(color);
   // A batch number must stay readable whole: smaller type before cutting it
@@ -131,8 +155,12 @@ function renderInvoice(doc, m, format) {
     let textX = left;
     if (m.logo) {
       try {
-        doc.image(m.logo, left, y, { fit: [s.logo, s.logo] });
-        textX = left + s.logo + 10;
+        const img = doc.openImage(m.logo);
+        const ratio = img.width / Math.max(img.height, 1);
+        const h = Math.min(s.logo, (s.logo * 2.4) / Math.max(ratio, 1e-6));
+        const w = Math.min(s.logo * 2.4, h * ratio);
+        doc.image(img, left, y + (s.logo - h) / 2, { width: w, height: h });
+        textX = left + w + 10;
       } catch {
         // A logo that can't be read just leaves the name at the margin
       }
@@ -383,6 +411,24 @@ function renderInvoice(doc, m, format) {
   hairline(doc, rightX + 20, right, y + stripH - s.small - 5, MUTED);
   put(doc, m.signLabel, rightX + 20, y + stripH - s.small - 2, { size: s.small, color: MUTED, width: s.rightWidth - 20, align: "center" });
 
+  // Terms and conditions: full width, every line wrapped, a new page when full
+  if (m.terms?.length) {
+    y += stripH + 6;
+    setFont(doc, s.small);
+    const lines = termLines(doc, m.terms, contentWidth);
+    const lineH = s.small + 2.6;
+    if (y + s.tiny + 6 + lineH * Math.min(lines.length, 2) > bottom) newPage();
+    hairline(doc, left, right, y);
+    y += 5;
+    put(doc, "TERMS & CONDITIONS", left, y, { size: s.tiny, bold: true, color: MUTED });
+    y += s.tiny + 4;
+    for (const line of lines) {
+      if (y + lineH > bottom) newPage();
+      put(doc, line.text, left + line.indent, y, { size: s.small, color: INK, width: contentWidth - line.indent });
+      y += lineH;
+    }
+  }
+
   // Footers, once the page count is known
   const { start, count } = doc.bufferedPageRange();
   for (let i = start; i < start + count; i++) {
@@ -484,6 +530,15 @@ function renderReceipt(doc, m, format) {
   if (m.note) {
     y += 3;
     center(m.note, { max: 4 });
+  }
+  if (m.terms?.length) {
+    dashed();
+    center("TERMS & CONDITIONS", { size: s.small, bold: true });
+    setFont(doc, s.small - 0.4);
+    for (const line of termLines(doc, m.terms, width)) {
+      put(doc, line.text, left + line.indent, y, { size: s.small - 0.4, width: width - line.indent });
+      y += s.small + 2;
+    }
   }
   dashed();
   center(m.generated, { size: s.small - 0.6 });

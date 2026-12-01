@@ -54,11 +54,13 @@ import {
 import { toast } from "sonner";
 import { formatDate } from "./utils";
 import Loader from "../components/Loader";
+import { firstMissing, isRequired } from "../lib/formRules";
 
 export default function SuppliersPage() {
   // Hide what this user's access doesn't allow (the server enforces it too)
   const acc = useAccess("suppliers");
-  const { can, rule } = useAuth();
+  const { can, rule, pharmacy: rulesPharmacy } = useAuth();
+  const req = (field) => (isRequired(rulesPharmacy, "supplier", field) ? " *" : "");
   const canPaySuppliers = can("suppliers", "update") && !rule("no_supplier_payments");
   const navigate = useNavigate();
   const location = useLocation();
@@ -416,6 +418,18 @@ export default function SuppliersPage() {
   const handleSubmit = async () => {
     if (!formData.name) {
       toast.error("Supplier name is required");
+      return;
+    }
+    // Fields the pharmacy made required (Settings, Forms & bills)
+    const missing = firstMissing(rulesPharmacy, "supplier", [
+      ["contact", "Phone", formData.phone || formData.contact],
+      ["email", "Email", formData.email],
+      ["address", "Address", formData.address],
+      ["gst_no", "GST number", formData.gst_no],
+      ["dl_no", "Drug licence number", formData.dl_no],
+    ]);
+    if (missing) {
+      toast.error(`${missing.label} is required`, { description: "Your pharmacy asks for it on every supplier (Settings, Forms & bills)" });
       return;
     }
     const m = String(formData.default_margin_percent ?? "").trim();
@@ -892,7 +906,7 @@ export default function SuppliersPage() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label className="text-xs font-bold text-muted-foreground uppercase">Phone</Label>
+                    <Label className="text-xs font-bold text-muted-foreground uppercase">Phone{req("contact")}</Label>
                     <Input
                       placeholder="E.g. +91 98765 43210"
                       value={formData.phone}
@@ -902,7 +916,7 @@ export default function SuppliersPage() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label className="text-xs font-bold text-muted-foreground uppercase">Email</Label>
+                    <Label className="text-xs font-bold text-muted-foreground uppercase">Email{req("email")}</Label>
                     <Input
                       type="email"
                       placeholder="E.g. info@abc.com"
@@ -915,7 +929,7 @@ export default function SuppliersPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold text-muted-foreground uppercase">Address</Label>
+                  <Label className="text-xs font-bold text-muted-foreground uppercase">Address{req("address")}</Label>
                   <Input
                     placeholder="E.g. 123 Business Street, Sector 4, Mumbai"
                     value={formData.address}
@@ -926,7 +940,7 @@ export default function SuppliersPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold text-muted-foreground uppercase">GST Number</Label>
+                  <Label className="text-xs font-bold text-muted-foreground uppercase">GST Number{req("gst_no")}</Label>
                   <Input
                     placeholder="E.g. 27ABCDE1234F1Z5"
                     value={formData.gst_no}
@@ -940,7 +954,7 @@ export default function SuppliersPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold text-muted-foreground uppercase">Drug Licence (DL) Number</Label>
+                  <Label className="text-xs font-bold text-muted-foreground uppercase">Drug Licence (DL) Number{req("dl_no")}</Label>
                   <Input
                     placeholder="E.g. UP-LKO-20B-123456, UP-LKO-21B-123457"
                     value={formData.dl_no}

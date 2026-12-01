@@ -144,6 +144,7 @@ import ProductCatalogModal from "../components/ProductCatalogModal";
 import DuplicateProductsDialog, { useDuplicateCount } from "../components/DuplicateProducts";
 import Glider from "../components/motion/Glider";
 import { hasFeature, requireFeature } from "../lib/features";
+import { isRequired } from "../lib/formRules";
 
 const PACK_TYPES = ["Strip", "Bottle", "Tube", "Packet", "Box", "Unit"];
 
@@ -1073,7 +1074,7 @@ export default function PurchasesPage() {
   const [medicineSuggestions, setMedicineSuggestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const { user, settings, can, rule } = useAuth();
+  const { user, settings, can, rule, pharmacy: rulesPharmacy } = useAuth();
   // Hide what this user's access doesn't allow (the server enforces it too)
   const purAcc = useAccess("purchases");
   const canPaySuppliers = purAcc.update && can("suppliers", "update") && !rule("no_supplier_payments");
@@ -3824,6 +3825,30 @@ export default function PurchasesPage() {
 
     if (validItems.length === 0) {
       toast.error("Please add at least one item");
+      return;
+    }
+
+    // Fields the pharmacy made required (Settings, Forms & bills)
+    if (isRequired(rulesPharmacy, "purchase", "invoice_no") && !withoutBill && !String(invoiceNo || "").trim()) {
+      toast.error("Enter the supplier's invoice number", { description: "Your pharmacy asks for it. Tick 'Bought without bill' if there is none." });
+      return;
+    }
+    for (const [key, label, value] of [
+      ["batch_no", "Batch number", (i) => i.batch_no],
+      ["expiry_date", "Expiry date", (i) => i.expiry_date],
+      ["mrp", "MRP", (i) => (parseFloat(i.mrp_pack) > 0 ? i.mrp_pack : "")],
+      ["hsn_no", "HSN code", (i) => i.hsn_no],
+    ]) {
+      if (!isRequired(rulesPharmacy, "purchase", key)) continue;
+      const bad = validItems.find((i) => !String(value(i) ?? "").trim());
+      if (bad) {
+        toast.error(`${label} is missing on "${bad.product_name}"`, { description: "Your pharmacy asks for it on every line (Settings, Forms & bills)" });
+        if (bad.id) revealRow?.(bad.id);
+        return;
+      }
+    }
+    if (isRequired(rulesPharmacy, "purchase", "payment_mode") && isPaidOrPartial && (!paymentMode || paymentMode === "none")) {
+      toast.error("Choose the payment mode: Cash, UPI or Card", { description: "Your pharmacy asks for it on paid purchases" });
       return;
     }
 
