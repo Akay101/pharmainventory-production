@@ -267,7 +267,7 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
           </button>
 
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <button
+            {onOpenActivity && <button
               type="button"
               onClick={() => {
                 setSheet(null);
@@ -276,7 +276,7 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
               className="flex h-11 items-center justify-center gap-2 rounded-xl border border-border/60 bg-muted/30 text-sm font-bold active:scale-[0.98]"
             >
               <Activity className="h-4 w-4" /> Recent activity
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => {

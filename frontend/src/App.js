@@ -314,11 +314,13 @@ const AuthProvider = ({ children }) => {
 
   // Access changes made by the owner or by DavaDesk reach an open app: when the
   // server says no, and when the tab comes back after a while, re-read access
-  const lastAccessCheck = useRef(Date.now());
+  const lastAccessCheck = useRef(0);
   useEffect(() => {
     if (!user) return undefined;
     const recheck = (force) => {
-      if (!force && Date.now() - lastAccessCheck.current < 60 * 1000) return;
+      // A refusal re-reads at once, but at most every 15 seconds: refused calls
+      // that come back after the re-read must not start a loop through /auth/me
+      if (Date.now() - lastAccessCheck.current < (force ? 15 * 1000 : 60 * 1000)) return;
       lastAccessCheck.current = Date.now();
       fetchUser().catch(() => {});
     };

@@ -48,7 +48,11 @@ export default function RecentActivitySidebar({ open, onClose }) {
   const [filterModule, setFilterModule] = useState("ALL");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
-  const { token, pharmacy } = useAuth();
+  const { token, pharmacy, can } = useAuth();
+  const pharmacyId = pharmacy?.id || null;
+  // Switched off for this user or pharmacy: no calls at all (each refusal would
+  // otherwise re-read access and fetch again)
+  const allowed = can("activities", "read");
   const navigate = useNavigate();
   const observerRef = useRef();
 
@@ -91,7 +95,7 @@ export default function RecentActivitySidebar({ open, onClose }) {
 
   // Fetch paginated activities
   useEffect(() => {
-    if (!open || !token || !pharmacy) return;
+    if (!open || !token || !pharmacyId || !allowed) return;
 
     const fetchActivities = async (pageNum) => {
       try {
@@ -117,11 +121,11 @@ export default function RecentActivitySidebar({ open, onClose }) {
     };
 
     fetchActivities(page);
-  }, [page, open, token, pharmacy, filterModule]);
+  }, [page, open, token, pharmacyId, filterModule, allowed]);
 
   // Real-time polling (reset to page 1 to ensure freshness)
   useEffect(() => {
-    if (!open) return;
+    if (!open || !allowed) return undefined;
     const fetchLatest = async () => {
       try {
         const url =
@@ -143,7 +147,7 @@ export default function RecentActivitySidebar({ open, onClose }) {
       clearInterval(interval);
       window.removeEventListener("activity-updated", fetchLatest);
     };
-  }, [open, token, filterModule]);
+  }, [open, token, filterModule, allowed]);
 
   // Reset pagination on filter change
   useEffect(() => {

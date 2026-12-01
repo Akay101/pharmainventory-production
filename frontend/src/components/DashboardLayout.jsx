@@ -281,7 +281,7 @@ export default function DashboardLayout() {
         btn.click();
       },
     },
-    { combo: "alt+l", label: "Recent activity panel", run: () => toggleActivity() },
+    ...(can("activities", "read") ? [{ combo: "alt+l", label: "Recent activity panel", run: () => toggleActivity() }] : []),
   ];
 
   // Listen to dark/light theme mutations
@@ -346,6 +346,8 @@ export default function DashboardLayout() {
     updateSetting("theme", nextDark ? "dark" : "light");
   };
 
+  // The activity log can be off for this user or the pharmacy (an open panel remembered from before stays shut)
+  const canActivity = can("activities", "read");
   const toggleActivity = () => {
     const nextOpen = !activityOpen;
     setActivityOpen(nextOpen);
@@ -545,8 +547,8 @@ export default function DashboardLayout() {
               {/* Notification Center */}
               <NotificationCenter />
 
-              {/* Recent Activity Panel Toggle */}
-              <Button
+              {/* Recent Activity Panel Toggle (only with the activity log) */}
+              {can("activities", "read") && <Button
                 variant="ghost"
                 size="icon"
                 onClick={toggleActivity}
@@ -559,7 +561,7 @@ export default function DashboardLayout() {
                 data-kbd={formatCombo("alt+l")}
               >
                 <Activity className="w-4.5 h-4.5 text-foreground dark:text-foreground transition-transform duration-200 group-hover:scale-110" />
-              </Button>
+              </Button>}
               </div>
 
               {/* User Avatar & Dropdown Menu */}
@@ -667,7 +669,7 @@ export default function DashboardLayout() {
           </main>
 
           {/* Activity Sidebar overlay backdrop */}
-          {activityOpen && (
+          {activityOpen && canActivity && (
             <div
               className="fixed inset-0 z-45 bg-black/40 transition-opacity duration-300 md:hidden"
               onClick={closeActivity}
@@ -677,11 +679,11 @@ export default function DashboardLayout() {
           {/* Activity Sidebar drawer panel overlay */}
           <div
             className={`fixed right-0 top-0 bottom-0 z-50 shadow-2xl transition-transform duration-300 ease-in-out transform activity-sidebar ${
-              activityOpen ? "translate-x-0" : "translate-x-full"
+              activityOpen && canActivity ? "translate-x-0" : "translate-x-full"
             }`}
           >
             <RecentActivitySidebar
-              open={activityOpen}
+              open={activityOpen && canActivity}
               onClose={closeActivity}
             />
           </div>
@@ -695,7 +697,7 @@ export default function DashboardLayout() {
           items={filteredItems}
           isActive={checkIsActive}
           onLogout={handleLogout}
-          onOpenActivity={() => !activityOpen && toggleActivity()}
+          onOpenActivity={canActivity ? () => !activityOpen && toggleActivity() : null}
           pharmacy={pharmacy}
           planLabel={planLabel(user)}
           isDark={isDark}
