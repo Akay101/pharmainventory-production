@@ -2,10 +2,11 @@
 // DavaDesk's grants and revokes on top. Saved overrides apply from the
 // pharmacy's next action (desktop apps with their next sync).
 import React, { useEffect, useMemo, useState } from "react";
-import { Bot, Loader2, RotateCcw, Save, ShieldCheck } from "lucide-react";
+import { Loader2, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AdminAPI, apiError } from "../api";
 import BottomDrawer from "./BottomDrawer";
+import AiAvatar from "./AiAvatar";
 import { OverrideEditor } from "./FeatureTree";
 import { StatusPill } from "./SubscriptionActionDrawer";
 
@@ -77,7 +78,7 @@ export default function PharmacyAccessDrawer({ pharmacyId, pharmacyName, onClose
               <span className="font-extrabold text-slate-900">
                 {data.granted_count} of {data.total}
                 {data.includes_ai ? (
-                  <span className="ml-2 inline-flex items-center gap-1 text-violet-600"><Bot className="w-3.5 h-3.5" /> AI on</span>
+                  <span className="ml-2 inline-flex items-center gap-1 text-violet-600"><AiAvatar className="w-4 h-4" /> AI on</span>
                 ) : (
                   <span className="ml-2 text-slate-500">no AI</span>
                 )}

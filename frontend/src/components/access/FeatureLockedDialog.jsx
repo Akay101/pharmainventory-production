@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { toast } from "sonner";
-import { Bot, Check, Loader2, Lock, Sparkles } from "lucide-react";
+import { Check, Loader2, Lock, Sparkles } from "lucide-react";
+import RxBuddy from "../mascot/RxBuddy";
 import { API, useAuth } from "../../App";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -68,7 +69,13 @@ export default function FeatureLockedDialog() {
         {lock && (
           <>
             <DialogHeader>
-              <div className="mx-auto mb-2 p-3 rounded-2xl bg-orange-500/10 text-orange-500">{isAi ? <Bot className="w-7 h-7" /> : <Lock className="w-7 h-7" />}</div>
+              {isAi ? (
+                <div className="mx-auto mb-1 flex h-[88px] w-[88px] items-end justify-center rounded-[28px] bg-gradient-to-br from-violet-500/20 via-fuchsia-500/15 to-orange-400/20 ring-1 ring-violet-500/25 pb-2" data-testid="upgrade-prompt-ai-avatar">
+                  <RxBuddy variant="ai" size={54} mood="happy" interactive={false} dozeAfter={0} />
+                </div>
+              ) : (
+                <div className="mx-auto mb-2 p-3 rounded-2xl bg-orange-500/10 text-orange-500"><Lock className="w-7 h-7" /></div>
+              )}
               <DialogTitle className="text-center text-xl font-extrabold">{isAi ? "AI is part of DavaDesk Complete" : `Part of ${planName}`}</DialogTitle>
               <DialogDescription className="text-center">{lock.detail || "Upgrade to use this."}</DialogDescription>
             </DialogHeader>

@@ -33,8 +33,8 @@ import {
   Zap,
   Shield,
   Package,
-  Bot,
 } from "lucide-react";
+import AiAvatar from "../components/mascot/AiAvatar";
 
 const PLAN_ICONS = { BASIC: Shield, ESSENTIAL: Shield, ADVANCED: Zap, AGENTIC: Sparkles, COMPLETE: Sparkles };
 
@@ -636,7 +636,7 @@ export default function UpgradePage() {
                     <p className="text-sm text-muted-foreground font-medium mb-6 min-h-[40px]">{plan.description}</p>
                     {plan.includes_ai === false && (
                       <p className="-mt-4 mb-4 inline-flex items-center gap-1.5 self-start rounded-full border border-border px-2.5 py-0.5 text-[11px] font-extrabold text-muted-foreground" data-testid={`no-ai-${plan.code}`}>
-                        <Bot className="w-3.5 h-3.5" /> No AI features
+                        <AiAvatar className="w-4 h-4 grayscale opacity-70" tile={false} title="" /> No AI features
                       </p>
                     )}
 

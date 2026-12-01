@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import axios from "axios";
-import { ArrowLeft, ArrowRight, Check, ShoppingCart, Receipt, Settings, Sparkles, Package, CalendarX, Bot, X, Info } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ShoppingCart, Receipt, Settings, Sparkles, Package, CalendarX, X, Info } from "lucide-react";
+import AiAvatar from "../mascot/AiAvatar";
 import { API } from "../../App";
 import { comboKeys, isVisible, topModal } from "../../lib/shortcuts";
 import { AI_LOGO_SRC } from "../scan/ScanUI";
@@ -499,7 +500,7 @@ const HIGHLIGHTS = [
   { icon: ShoppingCart, label: "Stock & purchases" },
   { icon: Receipt, label: "Fast billing" },
   { icon: CalendarX, label: "Expiry & returns" },
-  { icon: Bot, label: "DavaDesk AI" },
+  { icon: AiAvatar, label: "DavaDesk AI" },
 ];
 
 function WelcomeCard({ firstName, total, onStart, onSkip, isPhone }) {

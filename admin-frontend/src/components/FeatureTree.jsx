@@ -3,7 +3,8 @@
 // for one pharmacy. Same rules as the server (backend-node/services/access/features.js):
 // in a rule set the most specific node decides; later layers win.
 import React, { useMemo, useState } from "react";
-import { Bot, Check, ChevronDown, ChevronRight, Minus, X } from "lucide-react";
+import AiAvatar from "./AiAvatar";
+import { Check, ChevronDown, ChevronRight, Minus, X } from "lucide-react";
 
 export const leavesOf = (tree, id) => {
   const all = tree.flatMap((m) => m.features.flatMap((f) => f.actions.map((a) => a.id)));
@@ -101,7 +102,7 @@ export function FeaturePicker({ tree, value, onChange, disabled = false }) {
                 {state === "all" ? <Check className="w-3.5 h-3.5" /> : state === "some" ? <Minus className="w-3.5 h-3.5" /> : null}
               </button>
               <span className="text-sm font-extrabold text-slate-800 flex items-center gap-1.5">
-                {m.ai && <Bot className="w-4 h-4 text-violet-500" />}
+                {m.ai && <AiAvatar className="w-5 h-5" />}
                 {m.label}
               </span>
               <span className="ml-auto text-[11px] font-bold text-slate-400">
@@ -199,7 +200,7 @@ export function OverrideEditor({ tree, base, accountRules = null, value, onChang
                 {open[m.id] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </button>
               <span className="text-sm font-extrabold text-slate-800 flex items-center gap-1.5 min-w-[150px]">
-                {m.ai && <Bot className="w-4 h-4 text-violet-500" />}
+                {m.ai && <AiAvatar className="w-5 h-5" />}
                 {m.label}
               </span>
               <span className={`text-[11px] font-bold ${onCount === ml.length ? "text-emerald-600" : onCount === 0 ? "text-rose-500" : "text-amber-600"}`}>
