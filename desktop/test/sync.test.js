@@ -62,7 +62,9 @@ test.before(async () => {
   ]);
   await cdb.collection("users").insertMany([
     { id: USER, active_session_id: `sess-${USER}`, name: "Asha", email: "asha@example.test", mobile: "9000000000", password_hash: "$2a$12$secretsecretsecretsecret", otp: "123456", role: "ADMIN", pharmacy_id: PHARMACY, is_primary_admin: true, verified: true, token_version: 0, created_at: new Date().toISOString() },
-    { id: "user-other", active_session_id: "sess-user-other", name: "Other", email: "other@example.test", role: "ADMIN", pharmacy_id: "ph-other", verified: true, token_version: 0 },
+    // The other pharmacy's owner: owners never need a user seat. (Without this the test
+    // raced the cloud's start-up seat exemption, which runs after /health answers.)
+    { id: "user-other", active_session_id: "sess-user-other", name: "Other", email: "other@example.test", role: "ADMIN", pharmacy_id: "ph-other", is_primary_admin: true, verified: true, token_version: 0 },
   ]);
   await cdb.collection("customers").insertMany([
     { id: "c-mine", pharmacy_id: PHARMACY, name: "Existing Customer", mobile: "9111111111" },
