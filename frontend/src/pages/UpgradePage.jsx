@@ -32,9 +32,11 @@ import {
   X,
   Zap,
   Shield,
+  Package,
+  Bot,
 } from "lucide-react";
 
-const PLAN_ICONS = { BASIC: Shield, ADVANCED: Zap, AGENTIC: Sparkles, COMPLETE: Sparkles };
+const PLAN_ICONS = { BASIC: Shield, ESSENTIAL: Shield, ADVANCED: Zap, AGENTIC: Sparkles, COMPLETE: Sparkles };
 
 const formatINR = (paise) => {
   const rupees = (paise || 0) / 100;
@@ -76,7 +78,7 @@ const loadCashfree = () =>
 
 function StatusCard({ subscription, plansByCode }) {
   if (!subscription || subscription.status === "NONE") return null;
-  const plan = plansByCode[subscription.plan];
+  const plan = subscription.plan === "CUSTOM" ? { name: subscription.package_name || "Custom package" } : plansByCode[subscription.plan];
   const tone = {
     TRIAL: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
     ACTIVE: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
@@ -114,6 +116,8 @@ export default function UpgradePage() {
   const [codeQuotes, setCodeQuotes] = useState({}); // plan -> quote | {error}
   const [applyingCode, setApplyingCode] = useState(false);
 
+  const [pkg, setPkg] = useState(null); // custom package from a PACKAGE code: its quote
+  const [upgradeQuotes, setUpgradeQuotes] = useState({}); // plan -> pro-rated quote for an upgrade
   const [summary, setSummary] = useState(null); // quote shown in the checkout dialog
   const [quoting, setQuoting] = useState(null);
   const [paying, setPaying] = useState(false);
@@ -144,6 +148,41 @@ export default function UpgradePage() {
     [catalogue]
   );
 
+  // On a paid plan: what moving to each other plan costs today, with the unused
+  // part of the current plan taken off (the server works it out)
+  const paidPlan = status?.subscription?.status === "ACTIVE" && status?.subscription?.kind === "PAID" ? status.subscription.plan : null;
+  useEffect(() => {
+    if (!catalogue || catalogue.prices_hidden || !paidPlan || !status?.can_manage) return;
+    let cancelled = false;
+    (async () => {
+      const out = {};
+      for (const p of catalogue.plans) {
+        if (p.code === paidPlan) continue;
+        try {
+          const r = await axios.post(`${API}/billing/quote`, { plan: p.code });
+          if (r.data.upgrade_credit) out[p.code] = r.data;
+        } catch {
+          /* not available (e.g. a lower plan) */
+        }
+      }
+      if (!cancelled) setUpgradeQuotes(out);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogue, paidPlan, status?.can_manage]);
+
+  // Arriving from an upgrade offer (?plan=COMPLETE): open that plan's order
+  const wanted = new URLSearchParams(location.search).get("plan");
+  const [autoOpened, setAutoOpened] = useState(false);
+  useEffect(() => {
+    if (autoOpened || !wanted || !catalogue || catalogue.prices_hidden || !status?.can_manage) return;
+    const plan = catalogue.plans.find((p) => p.code === wanted);
+    if (!plan || status?.subscription?.plan === wanted) return;
+    setAutoOpened(true);
+    openSummary(plan);
+  }, [wanted, catalogue, status]); // eslint-disable-line
+
   if (authLoading) return <Loader fullScreen text="Loading plans..." />;
   if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
 
@@ -159,6 +198,7 @@ export default function UpgradePage() {
     if (!canManage) return { label: "Admin only", disabled: true };
     if (currentPaid && plan.code === currentPaid.code) return { label: "Renew plan", disabled: false };
     if (currentPaid && plan.rank < currentPaid.rank) return { label: "Available after current plan", disabled: true };
+    if (currentPaid && plan.rank > currentPaid.rank) return { label: `Upgrade to ${plan.name}`, disabled: false };
     if (isLive && sub.plan === plan.code && sub.status === "TRIAL") return { label: `Buy ${plan.name}`, disabled: false };
     return { label: isLive || sub?.status === "EXPIRED" ? `Choose ${plan.name}` : `Get ${plan.name}`, disabled: false };
   };
@@ -186,6 +226,21 @@ export default function UpgradePage() {
       return;
     }
     setApplyingCode(true);
+    // A custom package code shows the package and its price
+    try {
+      const kind = await axios.post(`${API}/billing/code`, { code });
+      if (kind.data.type === "PACKAGE") {
+        const q = await axios.post(`${API}/billing/quote`, { package_code: code });
+        setPkg({ ...q.data, code });
+        toast.success(`Package "${q.data.plan.name}" found`);
+        setApplyingCode(false);
+        return;
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "This code is invalid or has expired");
+      setApplyingCode(false);
+      return;
+    }
     try {
       const res = await axios.post(`${API}/billing/redeem`, { code });
       await fetchUser();
@@ -233,6 +288,19 @@ export default function UpgradePage() {
     setAppliedCode(null);
     setCodeQuotes({});
     setCodeInput("");
+    setPkg(null);
+  };
+
+  const openPackageSummary = async () => {
+    setQuoting("CUSTOM");
+    try {
+      const res = await axios.post(`${API}/billing/quote`, { package_code: pkg.code });
+      setSummary({ ...res.data, package_code: pkg.code, code: null });
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Couldn't price this package");
+    } finally {
+      setQuoting(null);
+    }
   };
 
   const openSummary = async (plan) => {
@@ -258,8 +326,7 @@ export default function UpgradePage() {
     setPaying(true);
     try {
       const res = await axios.post(`${API}/billing/checkout`, {
-        plan: summary.plan.code,
-        code: summary.code || undefined,
+        ...(summary.package_code ? { package_code: summary.package_code } : { plan: summary.plan.code, code: summary.code || undefined }),
         ...(summary.amount_paise > 0 && billing ? { billing: billingPayload(billing) } : {}),
       });
       if (res.data.free) {
@@ -279,9 +346,9 @@ export default function UpgradePage() {
   };
 
   const displayPrice = (plan) => {
-    const q = appliedCode ? codeQuotes[plan.code] : null;
+    const q = appliedCode ? codeQuotes[plan.code] : upgradeQuotes[plan.code] || null;
     // The headline is the price before GST; the total with GST shows below it
-    if (q && !q.error) return { amount: q.taxable_paise ?? q.amount_paise, total: q.amount_paise, gst: q.gst_paise, base: q.base_paise, promo: q.promo, offer: q.offer };
+    if (q && !q.error) return { amount: q.taxable_paise ?? q.amount_paise, total: q.amount_paise, gst: q.gst_paise, base: q.base_paise, promo: q.promo, offer: q.offer, upgrade: q.upgrade_credit || null };
     return { amount: plan.taxable_paise ?? plan.amount_paise, total: plan.amount_paise, gst: plan.gst_paise, base: plan.base_paise, offer: plan.offer, promo: null };
   };
 
@@ -313,7 +380,7 @@ export default function UpgradePage() {
                 <input
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32))}
-                  placeholder={hidden ? "Enter your early access code" : "Have a promo or discount code?"}
+                  placeholder={hidden ? "Enter your early access or package code" : "Have a promo, discount or package code?"}
                   className="flex-1 bg-transparent px-2 py-2.5 text-sm font-bold tracking-wider focus:outline-none placeholder:font-medium placeholder:tracking-normal placeholder:text-muted-foreground"
                   aria-label="Promo code"
                   data-testid="promo-input"
@@ -323,10 +390,57 @@ export default function UpgradePage() {
                 </Button>
               </form>
             )}
-            {hidden && (
+            {hidden && !pkg && (
               <p className="mt-2 text-center text-[11px] font-semibold text-muted-foreground">
-                After activating, you'll be asked to accept the Early Access Terms.
+                After activating, you'll be asked to accept the Early Access Terms. Have a custom package code? Enter it here too.
               </p>
+            )}
+            {pkg && (
+              <div className="mt-4 rounded-3xl border border-orange-500/40 bg-card p-6 shadow-lg" data-testid="package-card">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-orange-500/10 text-orange-500">
+                      <Package className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-orange-600 dark:text-orange-400">Custom package · code {pkg.code}</p>
+                      <h3 className="text-xl font-extrabold">{pkg.plan.name}</h3>
+                    </div>
+                  </div>
+                  <button onClick={clearCode} className="p-1 rounded-lg hover:bg-muted" aria-label="Remove package code">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {pkg.package?.description && <p className="mt-3 text-sm text-muted-foreground font-medium">{pkg.package.description}</p>}
+                <div className="mt-4 flex items-end gap-2 flex-wrap">
+                  <span className="text-3xl font-black tracking-tight">{formatINR(pkg.taxable_paise)}</span>
+                  <span className="text-sm font-semibold text-muted-foreground mb-1">
+                    for {pkg.plan.duration_days} days{pkg.gst_paise ? " + GST" : ""}
+                  </span>
+                </div>
+                {pkg.gst_paise > 0 && (
+                  <p className="text-xs font-semibold text-muted-foreground">{formatINR(pkg.amount_paise)} including {pkg.gst_percent}% GST</p>
+                )}
+                {pkg.upgrade_credit?.applied_paise > 0 && (
+                  <p className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    Includes {formatINR(pkg.upgrade_credit.applied_paise)} credit for {pkg.upgrade_credit.days_left} unused days of {pkg.upgrade_credit.from_name}
+                  </p>
+                )}
+                <p className="mt-4 mb-2 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">What's included</p>
+                <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-2" data-testid="package-includes">
+                  {(pkg.package?.includes || []).map((f) => (
+                    <li key={f} className="flex items-start gap-2 text-sm font-medium">
+                      <Check className="w-4 h-4 mt-0.5 text-emerald-500 shrink-0" strokeWidth={3} />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                {!pkg.package?.includes_ai && <p className="mt-3 text-xs font-semibold text-muted-foreground">AI features aren't part of this package.</p>}
+                <Button onClick={openPackageSummary} disabled={quoting === "CUSTOM"} className="mt-5 w-full h-12 rounded-xl font-bold text-primary-foreground bg-primary hover:bg-primary/90" data-testid="choose-package">
+                  {quoting === "CUSTOM" ? <Loader2 className="w-4 h-4 animate-spin" /> : `Get ${pkg.plan.name}`}
+                </Button>
+                <p className="mt-2 text-center text-[11px] font-semibold text-muted-foreground">Your pharmacy's access becomes exactly this package once paid.</p>
+              </div>
             )}
           </div>
   ) : null;
@@ -499,7 +613,11 @@ export default function UpgradePage() {
                       </p>
                     )}
                     <div className="min-h-[22px] mb-4 text-sm font-semibold">
-                      {hidden ? (
+                      {!hidden && price.upgrade?.applied_paise > 0 ? (
+                        <span className="text-emerald-600 dark:text-emerald-400" data-testid={`upgrade-credit-${plan.code}`}>
+                          Upgrade today: {formatINR(price.upgrade.applied_paise)} off for {price.upgrade.days_left} unused days of {price.upgrade.from_name}
+                        </span>
+                      ) : hidden ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-xs font-extrabold text-orange-600 dark:text-orange-400" data-testid="launch-badge">
                           <Sparkles className="w-3.5 h-3.5" /> {launchLabel}
                         </span>
@@ -516,6 +634,11 @@ export default function UpgradePage() {
                     </div>
 
                     <p className="text-sm text-muted-foreground font-medium mb-6 min-h-[40px]">{plan.description}</p>
+                    {plan.includes_ai === false && (
+                      <p className="-mt-4 mb-4 inline-flex items-center gap-1.5 self-start rounded-full border border-border px-2.5 py-0.5 text-[11px] font-extrabold text-muted-foreground" data-testid={`no-ai-${plan.code}`}>
+                        <Bot className="w-3.5 h-3.5" /> No AI features
+                      </p>
+                    )}
 
                     <Button
                       onClick={() => openSummary(plan)}
@@ -593,7 +716,11 @@ export default function UpgradePage() {
           {summary && (
             <>
               <DialogHeader>
-                <DialogTitle className="text-xl font-extrabold">{summary.plan.name}{/plan/i.test(summary.plan.name) || /^DavaDesk/.test(summary.plan.name) ? "" : " plan"} · 1 year</DialogTitle>
+                <DialogTitle className="text-xl font-extrabold">
+                  {summary.plan.name}
+                  {summary.package ? " · custom package" : /plan/i.test(summary.plan.name) || /^DavaDesk/.test(summary.plan.name) ? "" : " plan"}
+                  {summary.plan.duration_days === 365 ? " · 1 year" : ` · ${summary.plan.duration_days} days`}
+                </DialogTitle>
                 <DialogDescription>Review your order before paying.</DialogDescription>
               </DialogHeader>
               <div className="space-y-2.5 text-sm font-semibold">
@@ -611,6 +738,14 @@ export default function UpgradePage() {
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                     <span>Code {summary.promo.code}</span>
                     <span>− {formatINR(summary.promo.discount_paise)}</span>
+                  </div>
+                )}
+                {summary.upgrade_credit?.applied_paise > 0 && (
+                  <div className="flex justify-between gap-3 text-emerald-600 dark:text-emerald-400" data-testid="summary-upgrade-credit">
+                    <span>
+                      Unused {summary.upgrade_credit.from_name} ({summary.upgrade_credit.days_left} of {summary.upgrade_credit.term_days} days)
+                    </span>
+                    <span className="shrink-0">− {formatINR(summary.upgrade_credit.applied_paise)}</span>
                   </div>
                 )}
                 {summary.gst_paise > 0 && (
@@ -631,17 +766,24 @@ export default function UpgradePage() {
                 </div>
                 {summary.amount_paise > 0 && billing && <BillingDetailsFields value={billing} onChange={setBilling} showErrors={showBillingErrors} />}
                 <div className="rounded-xl bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground space-y-1">
-                  <p>
-                    Access for <strong className="text-foreground">{summary.total_days} days</strong>
-                    {summary.credit_days > 0 && (
-                      <>
-                        {" "}
-                        (includes <strong className="text-foreground">{summary.credit_days} bonus days</strong> for the unused part of
-                        your current plan)
-                      </>
-                    )}
-                    , until {formatDate(Date.now() + summary.total_days * 86400000)}.
-                  </p>
+                  {summary.upgrade_credit ? (
+                    <p data-testid="summary-upgrade-note">
+                      Access for <strong className="text-foreground">{summary.total_days} days</strong>, from today until{" "}
+                      {formatDate(Date.now() + summary.total_days * 86400000)}. Your current plan ends today; its unused part is taken off the price above.
+                    </p>
+                  ) : (
+                    <p>
+                      Access for <strong className="text-foreground">{summary.total_days} days</strong>
+                      {summary.credit_days > 0 && (
+                        <>
+                          {" "}
+                          (includes <strong className="text-foreground">{summary.credit_days} bonus days</strong> for the unused part of
+                          your current plan)
+                        </>
+                      )}
+                      , until {formatDate(Date.now() + summary.total_days * 86400000)}.
+                    </p>
+                  )}
                   <p>You'll complete the payment on Cashfree's secure page.</p>
                 </div>
               </div>

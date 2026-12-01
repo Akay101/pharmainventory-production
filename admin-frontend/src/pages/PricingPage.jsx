@@ -4,8 +4,9 @@ import { toast } from "sonner";
 import { AdminAPI, apiError } from "../api";
 import { useAuth } from "../context/AuthContext";
 import BillingConfigCards from "../components/BillingConfigCards";
+import { FeaturePicker, describe as describeRules } from "../components/FeatureTree";
 
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 
 // <input type="datetime-local"> works in local time; the API wants ISO/UTC
 const toLocalInput = (iso) => {
@@ -41,9 +42,10 @@ const inputCls =
   "w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:border-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 const labelCls = "text-[11px] font-bold text-slate-500 uppercase tracking-wide";
 
-function PlanEditor({ plan, offer, canEdit, onSaved }) {
+function PlanEditor({ plan, offer, canEdit, onSaved, tree }) {
   const [form, setForm] = useState(plan);
   const [saving, setSaving] = useState(false);
+  const [showAccess, setShowAccess] = useState(false);
   useEffect(() => setForm(plan), [plan]);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(plan);
@@ -61,7 +63,7 @@ function PlanEditor({ plan, offer, canEdit, onSaved }) {
   const save = async () => {
     setSaving(true);
     try {
-      await AdminAPI.updatePlan(plan.code, {
+      const res = await AdminAPI.updatePlan(plan.code, {
         name: form.name.trim(),
         description: form.description.trim(),
         features: form.features.map((f) => f.trim()).filter(Boolean),
@@ -69,8 +71,9 @@ function PlanEditor({ plan, offer, canEdit, onSaved }) {
         duration_days: Number(form.duration_days),
         is_active: form.is_active,
         highlight: form.highlight,
+        ...(form.access ? { access: { grant: form.access.grant || [], revoke: form.access.revoke || [] } } : {}),
       });
-      toast.success(`${form.name} saved. Live on the upgrade page within 30 seconds.`);
+      toast.success(`${String(res.data.message || `${form.name} saved`).replace(/\.$/, "")}. Prices show on the upgrade page within 30 seconds.`);
       onSaved();
     } catch (err) {
       toast.error(apiError(err, "Couldn't save plan"));
@@ -153,6 +156,19 @@ function PlanEditor({ plan, offer, canEdit, onSaved }) {
           </button>
         )}
       </div>
+      {tree && form.access && (
+        <div className="space-y-1.5" data-testid={`plan-access-${plan.code}`}>
+          <div className="flex items-center justify-between gap-2">
+            <label className={labelCls}>What this plan includes</label>
+            <button type="button" onClick={() => setShowAccess((v) => !v)} className="text-xs font-bold text-brand-600 hover:text-brand-700" data-testid={`edit-access-${plan.code}`}>
+              {showAccess ? "Hide" : canEdit ? "Choose features" : "Show features"}
+            </button>
+          </div>
+          <p className="text-xs font-semibold text-slate-600">{describeRules(tree, form.access).join(" · ") || "Nothing"}</p>
+          {showAccess && <FeaturePicker tree={tree} value={form.access} disabled={!canEdit} onChange={(access) => setForm({ ...form, access })} />}
+          {showAccess && <p className="text-[11px] text-slate-500">Saving applies to every pharmacy on this plan from its next action (desktop apps with their next sync). DavaDesk's per-pharmacy grants stay on top.</p>}
+        </div>
+      )}
       <div className="flex items-center justify-between pt-1">
         <p className="text-xs text-slate-500 font-semibold">
           {afterOffer !== null ? (
@@ -338,10 +354,10 @@ export default function PricingPage({ activeEnv }) {
       )}
 
       {data.initialized && (
-        <Card title="Plans" icon={Tag} subtitle="Yearly prices in rupees, before GST. Offers and promo codes are applied on top. Only COMPLETE is on sale at launch; older plans stay for existing subscribers.">
+        <Card title="Plans" icon={Tag} subtitle="Yearly prices in rupees, before GST. Offers and promo codes are applied on top. On sale: DavaDesk Complete (everything) and DavaDesk Basic (no AI). Older plans stay for existing subscribers.">
           <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             {data.plans.map((p) => (
-              <PlanEditor key={p.code} plan={p} offer={data.offer} canEdit={canEdit} onSaved={load} />
+              <PlanEditor key={p.code} plan={p} offer={data.offer} canEdit={canEdit} onSaved={load} tree={data.feature_tree} />
             ))}
           </div>
         </Card>

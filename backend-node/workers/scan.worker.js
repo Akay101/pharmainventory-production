@@ -67,6 +67,16 @@ async function processJob(job) {
   }
 
   const db = mongoose.connection.db;
+  // The plan may have changed since the scan was queued: no AI call without AI scanning
+  if (pharmacyId && db) {
+    const allowed = await require("../services/access/entitlements").allows(db, pharmacyId, "ai.scan_purchase.use");
+    if (!allowed.ok) {
+      const err = new Error(allowed.body.detail);
+      err.category = "plan";
+      await ScanJob.updateOne({ jobId }, { status: "failed", error: allowed.body.detail, code: "FEATURE_LOCKED" }).catch(() => {});
+      throw err;
+    }
+  }
   // What the AI reads cost, charged to the pharmacy when the scan is done
   const m = credits.meter.createMeter();
   credits.meter.enter(m);

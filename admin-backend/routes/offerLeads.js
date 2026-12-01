@@ -19,7 +19,7 @@ const router = express.Router();
 router.use(resolveDbEnv);
 
 const OFFER_DAYS = 50;
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 const appUrl = (env) =>
   (env === "prod" ? process.env.OFFER_APP_URL_PROD || "https://store.davadesk.in" : process.env.OFFER_APP_URL_DEV || "https://store-dev.davadesk.in").replace(/\/+$/, "");
 

@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import AddonCheckoutDialog from "../billing/AddonCheckoutDialog";
 import BuySeatsDialog from "../billing/BuySeatsDialog";
 import { LinkPharmacyDialog } from "../billing/PharmacySwitcher";
-import { formatDay, formatINR, PLAN_NAMES } from "../../lib/checkout";
+import { formatDay, formatINR, PLAN_NAMES, planName } from "../../lib/checkout";
 
 const STATUS_TONE = {
   ACTIVE: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
@@ -105,7 +105,7 @@ export default function BillingPlanSettings({ active }) {
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div>
             <CardTitle className="flex items-center gap-2">
-              <CalendarClock className="w-5 h-5 text-primary" /> {PLAN_NAMES[sub.plan] || sub.plan || "No plan"}
+              <CalendarClock className="w-5 h-5 text-primary" /> {planName(sub) || "No plan"}
             </CardTitle>
             <CardDescription>
               {sub.status === "NONE"
@@ -121,6 +121,16 @@ export default function BillingPlanSettings({ active }) {
           <Button className="rounded-xl font-bold text-primary-foreground bg-primary" onClick={() => navigate("/upgrade")} data-testid="renew-plan-btn">
             {paid ? "Renew plan" : "Choose plan"}
           </Button>
+          {(sub.status === "ACTIVE" || sub.status === "TRIAL") && sub.plan !== "COMPLETE" && status.features && !status.features.ai && (
+            <Button variant="outline" className="rounded-xl font-bold" onClick={() => navigate("/upgrade?plan=COMPLETE")} data-testid="upgrade-complete-btn">
+              Upgrade to DavaDesk Complete
+            </Button>
+          )}
+          {status.features && !status.features.ai && (sub.status === "ACTIVE" || sub.status === "TRIAL") && (
+            <p className="w-full text-xs font-semibold text-muted-foreground">
+              AI features (assistant, scanning, voice, AI credits) aren't in your plan. Upgrading takes the unused part of your plan off the price.
+            </p>
+          )}
         </CardContent>
       </Card>
 

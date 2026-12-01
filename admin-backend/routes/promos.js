@@ -1,4 +1,6 @@
-// Promo codes: ACCESS (grant a plan for N days) and DISCOUNT (off at checkout).
+// Promo codes: ACCESS (grant a plan for N days), DISCOUNT (off at checkout) and
+// PACKAGE (a custom package: features picked from the feature tree, its own
+// price and length, paid through the app's normal checkout).
 // Usage is enforced by the main API; this only manages the codes.
 const express = require("express");
 const crypto = require("crypto");
@@ -6,10 +8,11 @@ const router = express.Router();
 const { z } = require("zod");
 const { resolveDbEnv } = require("../db/connections");
 const { audit, parseBody } = require("../services/audit");
+const features = require("../services/access/features");
 
 router.use(resolveDbEnv);
 
-const PLAN_CODES = ["COMPLETE", "BASIC", "ADVANCED", "AGENTIC"];
+const PLAN_CODES = ["COMPLETE", "ESSENTIAL", "BASIC", "ADVANCED", "AGENTIC"];
 const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{3,31}$/;
 
 function generateRandomCode(length = 8) {
@@ -23,7 +26,7 @@ const isoOrNull = z.string().datetime().nullable().optional();
 
 const createSchema = z
   .object({
-    type: z.enum(["ACCESS", "DISCOUNT"]).default("ACCESS"),
+    type: z.enum(["ACCESS", "DISCOUNT", "PACKAGE"]).default("ACCESS"),
     code: z
       .string()
       .trim()
@@ -42,10 +45,29 @@ const createSchema = z
     valid_from: isoOrNull,
     valid_until: isoOrNull,
     notes: z.string().trim().max(300).nullable().optional(),
+    // PACKAGE only
+    package: z
+      .object({
+        name: z.string().trim().min(2).max(60),
+        description: z.string().trim().max(300).default(""),
+        grant: z.array(z.string()).max(200).default([]),
+        revoke: z.array(z.string()).max(200).default([]),
+        price_rupees: z.number().min(0).max(10_000_000),
+        duration_days: z.number().int().min(1).max(3650),
+      })
+      .optional(),
+    // PACKAGE: only this pharmacy may use it (optional)
+    locked_to_pharmacy_id: z.string().trim().max(80).nullable().optional(),
   })
   .superRefine((d, ctx) => {
     const plans = d.plans.length ? d.plans : d.plan ? [d.plan] : [];
-    if (d.type === "ACCESS") {
+    if (d.type === "PACKAGE") {
+      if (!d.package) return ctx.addIssue({ code: "custom", path: ["package"], message: "Add the package details" });
+      const rules = features.cleanRules({ grant: d.package.grant, revoke: d.package.revoke });
+      const r = features.resolve({ subscription: { plan: "CUSTOM", package: { rules } } });
+      if (!r.granted.size) ctx.addIssue({ code: "custom", path: ["package", "grant"], message: "Pick at least one feature" });
+      if (Math.round(d.package.price_rupees * 100) !== d.package.price_rupees * 100) ctx.addIssue({ code: "custom", path: ["package", "price_rupees"], message: "At most 2 decimals" });
+    } else if (d.type === "ACCESS") {
       if (plans.length !== 1) ctx.addIssue({ code: "custom", path: ["plans"], message: "Access codes grant exactly one plan" });
       if (!d.duration_days) ctx.addIssue({ code: "custom", path: ["duration_days"], message: "Duration is required" });
     } else {
@@ -136,6 +158,9 @@ router.get("/", async (req, res, next) => {
       valid_from: p.valid_from || null,
       valid_until: p.valid_until || null,
       locked_to_pharmacy_id: p.locked_to_pharmacy_id || null,
+      package: p.package
+        ? { name: p.package.name, description: p.package.description || "", price_rupees: p.package.price_paise / 100, duration_days: p.package.duration_days, rules: p.package.rules, includes: features.describeRules(p.package.rules) }
+        : null,
       notes: p.notes || null,
       created_by: p.created_by || null,
       created_at: p.created_at,
@@ -160,6 +185,7 @@ router.get("/", async (req, res, next) => {
       exhausted: rows.filter((p) => p.status === "EXHAUSTED").length,
       trials: rows.filter((p) => p.source === "TRIAL").length,
       discounts: rows.filter((p) => p.type === "DISCOUNT").length,
+      packages: rows.filter((p) => p.type === "PACKAGE").length,
     };
 
     if (search) {
@@ -216,13 +242,31 @@ router.post("/generate", async (req, res, next) => {
     if (await req.db.collection("promo_codes").findOne({ code })) {
       return res.status(400).json({ error: `Promo code "${code}" already exists` });
     }
-    const plans = d.plans.length ? d.plans : d.plan ? [d.plan] : [];
+    const plans = d.type === "PACKAGE" ? [] : d.plans.length ? d.plans : d.plan ? [d.plan] : [];
+    let locked = null;
+    if (d.type === "PACKAGE" && d.locked_to_pharmacy_id) {
+      const ph = await req.db.collection("pharmacies").findOne({ id: d.locked_to_pharmacy_id }, { projection: { id: 1, account_id: 1 } });
+      if (!ph) return res.status(400).json({ error: "That pharmacy wasn't found" });
+      // The plan belongs to the account's main pharmacy
+      locked = ph.account_id && ph.account_id !== ph.id ? ph.account_id : ph.id;
+    }
 
     const promo = {
       code,
       type: d.type,
       plans,
-      duration_days: d.type === "ACCESS" ? d.duration_days : null,
+      duration_days: d.type === "ACCESS" ? d.duration_days : d.type === "PACKAGE" ? d.package.duration_days : null,
+      package:
+        d.type === "PACKAGE"
+          ? {
+              name: d.package.name,
+              description: d.package.description || "",
+              rules: features.cleanRules({ grant: d.package.grant, revoke: d.package.revoke }),
+              price_paise: Math.round(d.package.price_rupees * 100),
+              duration_days: d.package.duration_days,
+            }
+          : null,
+      locked_to_pharmacy_id: locked,
       discount:
         d.type === "DISCOUNT"
           ? {
@@ -249,7 +293,7 @@ router.post("/generate", async (req, res, next) => {
       if (err.code === 11000) return res.status(400).json({ error: `Promo code "${code}" already exists` });
       throw err;
     }
-    await audit(req, "PROMO_CREATED", code, { type: promo.type, plans, usage_limit: promo.usage_limit });
+    await audit(req, "PROMO_CREATED", code, { type: promo.type, plans, usage_limit: promo.usage_limit, package: promo.package || undefined, locked_to_pharmacy_id: locked || undefined });
     res.status(201).json({ message: "Promo code generated successfully", promo });
   } catch (error) {
     next(error);

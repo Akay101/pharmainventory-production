@@ -4,6 +4,7 @@
 //             on the economy engine, a limited number of messages a day
 //   blocked - no credits and today's free messages are used up
 const wallet = require("./wallet");
+const entitlements = require("../access/entitlements");
 const llm = require("../assistant/llm");
 
 const ENGINES = {
@@ -101,7 +102,10 @@ function engineReady(config, e) {
  * Decide how a chat turn runs. Consumes a free message when it falls to free mode.
  * Returns { mode: "full"|"free"|"blocked", engine, wallet, reason? }
  */
-async function decideTurn(db, config, { pharmacy, hasPhotos }) {
+async function decideTurn(db, config, { pharmacy, hasPhotos, feature = "ai.assistant.use" }) {
+  // A plan without the AI assistant gets no AI at all, not even light mode
+  const allowed = await entitlements.allows(db, pharmacy, feature);
+  if (!allowed.ok) return { mode: "blocked", wallet: null, reason: "PLAN_NO_AI", locked: allowed.body };
   const w = await wallet.getWallet(db, config, pharmacy);
   if (wallet.availableMilli(w) >= MIN_START_MILLI) return { mode: "full", wallet: w };
   if (hasPhotos) return { mode: "blocked", wallet: w, reason: "PHOTO_NEEDS_CREDITS" };
@@ -116,7 +120,11 @@ async function decideTurn(db, config, { pharmacy, hasPhotos }) {
 }
 
 // Gate for a single paid feature outside chat (voice reply, scanner scan)
-async function canSpend(db, config, pharmacy) {
+async function canSpend(db, config, pharmacy, feature = null) {
+  if (feature) {
+    const allowed = await entitlements.allows(db, pharmacy, feature);
+    if (!allowed.ok) return { ok: false, locked: allowed.body, wallet: null };
+  }
   const w = await wallet.getWallet(db, config, pharmacy);
   return { ok: wallet.availableMilli(w) >= MIN_START_MILLI, wallet: w };
 }

@@ -73,7 +73,7 @@ export default function PromoCodesPage({
       if (!match) return false;
     }
     if (filterKind === "TRIAL" && p.source !== "TRIAL") return false;
-    if ((filterKind === "ACCESS" || filterKind === "DISCOUNT") && (p.type !== filterKind || p.source === "TRIAL")) return false;
+    if ((filterKind === "ACCESS" || filterKind === "DISCOUNT" || filterKind === "PACKAGE") && (p.type !== filterKind || p.source === "TRIAL")) return false;
     return true;
   });
 
@@ -103,6 +103,12 @@ export default function PromoCodesPage({
   };
 
   const benefit = (promo) => {
+    if (promo.type === "PACKAGE" && promo.package) {
+      return {
+        title: `Package "${promo.package.name}" · ₹${Number(promo.package.price_rupees).toLocaleString("en-IN")} + GST`,
+        sub: `${promo.package.duration_days} days · ${(promo.package.includes || []).slice(0, 4).join(", ")}${(promo.package.includes || []).length > 4 ? "…" : ""}${promo.locked_to_pharmacy_id ? " · one pharmacy only" : ""}`,
+      };
+    }
     if (promo.type === "DISCOUNT" && promo.discount) {
       const off = promo.discount.type === "PERCENT" ? `${promo.discount.value}% off` : `₹${promo.discount.value} off`;
       const cap = promo.discount.max_discount_rupees ? ` (max ₹${promo.discount.max_discount_rupees})` : "";
@@ -168,6 +174,7 @@ export default function PromoCodesPage({
               ["ALL", "All codes"],
               ["ACCESS", "Access"],
               ["DISCOUNT", "Discount"],
+              ["PACKAGE", "Packages"],
               ["TRIAL", "Free trials"],
             ].map(([kind, label]) => (
               <button

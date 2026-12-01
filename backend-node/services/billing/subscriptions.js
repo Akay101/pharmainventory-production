@@ -6,8 +6,10 @@
 // mirror (subscription_plan / subscription_expiry) for older readers.
 //
 // KEEP IN SYNC with admin-backend/services/billing/subscriptions.js
-// (separately deployed app; this file has no project-local dependencies).
+// (separately deployed app; its only project-local dependency is the feature
+// tree, at the same relative path in both apps).
 const crypto = require("crypto");
+const features = require("../access/features");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -39,6 +41,7 @@ function describe(sub, now = new Date()) {
     ends_at: sub.ends_at || null,
     days_left: Math.ceil(msLeft / DAY_MS),
     trial_used: !!sub.trial_used,
+    package_name: sub.plan === "CUSTOM" ? sub.package?.name || "Custom package" : null,
   };
 }
 
@@ -57,13 +60,31 @@ async function mirrorToUsers(db, pharmacyId, sub) {
 }
 
 /**
+ * Copy the plan's feature rules onto the pharmacy (and its linked pharmacies),
+ * so every check, including the desktop app's offline ones, reads them from the
+ * pharmacy itself. Called after any change of plan, and by the admin panel when
+ * a plan's contents change.
+ */
+async function refreshPlanAccess(db, pharmacyId, now = new Date()) {
+  const pharmacy = await db.collection("pharmacies").findOne({ id: pharmacyId }, { projection: { _id: 0, id: 1, subscription: 1 } });
+  const code = pharmacy?.subscription?.plan;
+  if (!code) return null;
+  const plan = code === "CUSTOM" ? null : await db.collection("plans").findOne({ code }, { projection: { _id: 0, access: 1, access_version: 1 } });
+  const rules = features.planRulesFor(code, plan?.access || null);
+  const planAccess = { plan: code, rules, version: plan?.access_version || 1, synced_at: now };
+  await db.collection("pharmacies").updateOne({ id: pharmacyId }, { $set: { plan_access: planAccess } });
+  await db.collection("pharmacies").updateMany({ account_id: pharmacyId, id: { $ne: pharmacyId } }, { $set: { plan_access: planAccess } });
+  return planAccess;
+}
+
+/**
  * Linked pharmacies (paid add-on) carry a copy of the primary pharmacy's
  * subscription, ending at whichever comes first: the plan or the add-on. Every
  * check that reads `pharmacies.subscription` then treats them correctly.
  * Called after any change to the primary's subscription or to an add-on.
  */
 async function syncLinkedPharmacies(db, accountId, now = new Date()) {
-  const primary = await db.collection("pharmacies").findOne({ id: accountId }, { projection: { subscription: 1, account_id: 1 } });
+  const primary = await db.collection("pharmacies").findOne({ id: accountId }, { projection: { subscription: 1, account_id: 1, plan_access: 1, access_overrides: 1 } });
   if (!primary || (primary.account_id && primary.account_id !== accountId)) return 0;
   const linked = await db
     .collection("pharmacies")
@@ -90,6 +111,7 @@ async function syncLinkedPharmacies(db, accountId, now = new Date()) {
         ends_at: endsAt,
         ledger_id: main.ledger_id || null,
         trial_used: !!main.trial_used,
+        ...(main.package ? { package: main.package } : {}),
         linked: true,
         addon_id: addon.id,
         addon_ends_at: addon.ends_at,
@@ -98,7 +120,11 @@ async function syncLinkedPharmacies(db, accountId, now = new Date()) {
     } else {
       sub = { ...(p.subscription || {}), plan: main?.plan || p.subscription?.plan || null, status: "EXPIRED", ends_at: p.subscription?.ends_at || now, linked: true, updated_at: now };
     }
-    await db.collection("pharmacies").updateOne({ id: p.id }, { $set: { subscription: sub } });
+    // The account's plan contents and DavaDesk's account-wide overrides go with it
+    await db.collection("pharmacies").updateOne(
+      { id: p.id },
+      { $set: { subscription: sub, plan_access: primary.plan_access || null, account_overrides: primary.access_overrides || null } }
+    );
   }
   return linked.length;
 }
@@ -126,7 +152,10 @@ function creditDays(current, newPlan, now = new Date()) {
  * kind: TRIAL | PAID | PROMO | ADMIN
  * plan: { code, price_paise, duration_days } (price only needed for PAID credit)
  */
-async function activate(db, { pharmacyId, plan, days, kind, sourceRef, amountPaise = 0, actor = null, meta = {} }) {
+// creditMode: "days" turns the unused part of a paid plan into days of the new
+// one (renewals, admin grants); "none" when the checkout already took it off
+// the price (upgrades). plan.package: the contents of a custom package.
+async function activate(db, { pharmacyId, plan, days, kind, sourceRef, amountPaise = 0, taxablePaise = null, gstPercent = null, creditMode = "days", actor = null, meta = {} }) {
   const now = new Date();
   const existing = await db.collection("subscriptions").findOne({ source_ref: sourceRef });
   if (existing) return { duplicate: true, ledger: existing };
@@ -136,7 +165,7 @@ async function activate(db, { pharmacyId, plan, days, kind, sourceRef, amountPai
   assertPrimary(pharmacy);
   const current = pharmacy.subscription || null;
 
-  const credit = kind === "TRIAL" ? 0 : creditDays(current, plan, now);
+  const credit = kind === "TRIAL" || creditMode === "none" ? 0 : creditDays(current, plan, now);
   const endsAt = new Date(now.getTime() + (days + credit) * DAY_MS);
 
   const ledgerId = crypto.randomUUID();
@@ -183,11 +212,17 @@ async function activate(db, { pharmacyId, plan, days, kind, sourceRef, amountPai
     starts_at: now,
     ends_at: endsAt,
     amount_paise: amountPaise,
+    // For pro-rated upgrades: what was paid before GST, for how many days
+    ...(taxablePaise !== null ? { taxable_paise: taxablePaise, gst_percent: gstPercent } : {}),
+    term_days: days,
+    paid_days: days + credit,
+    ...(plan.package ? { package: plan.package } : {}),
     ledger_id: ledgerId,
     trial_used: !!(current?.trial_used || kind === "TRIAL"),
     updated_at: now,
   };
   await db.collection("pharmacies").updateOne({ id: pharmacyId }, { $set: { subscription: sub } });
+  await refreshPlanAccess(db, pharmacyId, now);
   await mirrorToUsers(db, pharmacyId, sub);
   await syncLinkedPharmacies(db, pharmacyId, now);
 
@@ -266,8 +301,10 @@ async function changePlan(db, { pharmacyId, planCode, actor = null, reason = "" 
   if (!isActive(current, now)) throw new Error("No active subscription to change");
   if (current.plan === planCode) return describe(current, now);
 
-  const sub = { ...current, plan: planCode, updated_at: now };
+  const { package: _package, ...rest } = current;
+  const sub = { ...rest, plan: planCode, updated_at: now };
   await db.collection("pharmacies").updateOne({ id: pharmacyId }, { $set: { subscription: sub } });
+  await refreshPlanAccess(db, pharmacyId, now);
   const ref = `change-plan:${pharmacyId}:${now.getTime()}`;
   await db.collection("subscriptions").insertOne({
     id: crypto.randomUUID(),
@@ -288,6 +325,63 @@ async function changePlan(db, { pharmacyId, planCode, actor = null, reason = "" 
     await db.collection("subscriptions").updateOne(
       { id: current.ledger_id },
       { $set: { plan: planCode, updated_at: now.toISOString() } }
+    );
+  }
+  await mirrorToUsers(db, pharmacyId, sub);
+  await syncLinkedPharmacies(db, pharmacyId, now);
+  return describe(sub, now);
+}
+
+/**
+ * Admin: move the end date of the current plan or trial to any moment, earlier
+ * or later. A date in the past ends it now (as endNow would, keeping that date);
+ * a future date keeps it running, or starts it again if it had lapsed.
+ * Reminders, expiry, daily credits, linked pharmacies and desktop licences all
+ * read ends_at, so they follow the new date.
+ */
+async function setEndDate(db, { pharmacyId, endsAt, actor = null, reason = "" }) {
+  const now = new Date();
+  const target = new Date(endsAt);
+  if (Number.isNaN(target.getTime())) throw Object.assign(new Error("Choose a valid date"), { status: 400 });
+  const pharmacy = await db.collection("pharmacies").findOne({ id: pharmacyId });
+  if (pharmacy) assertPrimary(pharmacy);
+  const current = pharmacy?.subscription;
+  if (!current || !current.plan) throw Object.assign(new Error("No plan to change. Grant a plan instead."), { status: 400 });
+  if (current.starts_at && target <= new Date(current.starts_at)) {
+    throw Object.assign(new Error("The end date must be after the plan started"), { status: 400 });
+  }
+
+  const live = target > now;
+  // A new end date gets its own trial-ending reminder
+  const { reminder_sent_for: _reminded, ...rest } = current;
+  const sub = { ...rest, status: live ? "ACTIVE" : "EXPIRED", ends_at: target, updated_at: now };
+  // Only if nothing changed it in the meantime (a payment, another admin)
+  const res = await db.collection("pharmacies").updateOne(
+    { id: pharmacyId, "subscription.ledger_id": current.ledger_id || null, "subscription.ends_at": current.ends_at },
+    { $set: { subscription: sub } }
+  );
+  if (!res.matchedCount) throw Object.assign(new Error("The plan changed just now. Refresh and try again."), { status: 409 });
+
+  const ref = `set-end:${pharmacyId}:${now.getTime()}:${crypto.randomBytes(3).toString("hex")}`;
+  await db.collection("subscriptions").insertOne({
+    id: crypto.randomUUID(),
+    source_ref: ref,
+    order_id: ref,
+    pharmacy_id: pharmacyId,
+    plan: current.plan,
+    kind: "ADMIN",
+    status: "ADJUSTMENT",
+    start_date: now.toISOString(),
+    end_date: target.toISOString(),
+    actor,
+    metadata: { action: "SET_END_DATE", from: current.ends_at ? new Date(current.ends_at).toISOString() : null, to: target.toISOString(), reason, applies_to: current.ledger_id || null },
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  if (current.ledger_id) {
+    await db.collection("subscriptions").updateOne(
+      { id: current.ledger_id },
+      { $set: { status: live ? "ACTIVE" : "ENDED", end_date: target.toISOString(), updated_at: now.toISOString(), ...(live ? {} : { ended_by: actor, end_reason: reason }) } }
     );
   }
   await mirrorToUsers(db, pharmacyId, sub);
@@ -320,4 +414,4 @@ async function expireDue(db) {
   return due.length;
 }
 
-module.exports = { DAY_MS, syncLinkedPharmacies, isActive, describe, creditDays, activate, extend, endNow, changePlan, expireDue, mirrorToUsers };
+module.exports = { DAY_MS, syncLinkedPharmacies, refreshPlanAccess, isActive, describe, creditDays, activate, extend, endNow, changePlan, setEndDate, expireDue, mirrorToUsers };

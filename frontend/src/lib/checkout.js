@@ -39,4 +39,6 @@ export async function gstStates() {
 // GSTIN shape check for the form (the server also checks the checksum)
 export const looksLikeGstin = (v) => /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(v || "").trim().toUpperCase());
 
-export const PLAN_NAMES = { COMPLETE: "DavaDesk Complete", BASIC: "Basic", ADVANCED: "Advanced", AGENTIC: "Agentic" };
+export const PLAN_NAMES = { COMPLETE: "DavaDesk Complete", ESSENTIAL: "DavaDesk Basic", BASIC: "Basic (old plan)", ADVANCED: "Advanced", AGENTIC: "Agentic", CUSTOM: "Custom package" };
+// A subscription's name: a custom package shows its own
+export const planName = (sub) => (sub?.plan === "CUSTOM" ? sub.package_name || PLAN_NAMES.CUSTOM : PLAN_NAMES[sub?.plan] || sub?.plan || "");

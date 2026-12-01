@@ -19,6 +19,7 @@ const invoices = require("../services/billing/invoices");
 const receipts = require("../services/billing/receipts");
 const gst = require("../services/billing/gst");
 const account = require("../services/account");
+const features = require("../services/access/features");
 
 // Buyer details for the GST invoice (validated again in the service)
 const billingSchema = z
@@ -33,11 +34,15 @@ const billingSchema = z
   .optional()
   .nullable();
 
-const planSchema = z.object({
-  plan: z.enum(pricing.PLAN_CODES),
-  code: z.string().trim().max(32).optional().or(z.literal("")),
-  billing: billingSchema,
-});
+// A plan (with an optional discount code), or a custom package code
+const planSchema = z
+  .object({
+    plan: z.enum(pricing.PLAN_CODES).optional(),
+    code: z.string().trim().max(32).optional().or(z.literal("")),
+    package_code: z.string().trim().min(4).max(32).optional(),
+    billing: billingSchema,
+  })
+  .refine((b) => !!b.plan !== !!b.package_code);
 
 const pharmacyDetailsSchema = z
   .object({
@@ -110,6 +115,8 @@ router.get("/status", auth, async (req, res, next) => {
       subscription: subscriptions.describe(pharmacy.subscription),
       trial,
       can_manage: req.user.role === "ADMIN",
+      // What the pharmacy can use (plan, package, DavaDesk's overrides)
+      features: req.features ? features.view(req.features) : null,
     };
     if (req.user.role === "ADMIN") {
       const cfg = await pricing.getAddonConfig(db);
@@ -140,13 +147,15 @@ async function requirePricesLive() {
   }
 }
 
-// POST /api/billing/quote { plan, code? }
+// POST /api/billing/quote { plan, code? } | { package_code }
+// Custom packages are priced by DavaDesk for the pharmacy, so they work even
+// while plan prices are hidden.
 router.post("/quote", auth, perUser(30), async (req, res, next) => {
   try {
-    const { plan, code } = parse(planSchema, req.body);
-    await requirePricesLive();
+    const { plan, code, package_code } = parse(planSchema, req.body);
+    if (!package_code) await requirePricesLive();
     const pharmacy = await loadPharmacy(req);
-    res.json(await orders.quote(mongoose.connection.db, { pharmacy, planCode: plan, promoCode: code || null }));
+    res.json(await orders.quote(mongoose.connection.db, { pharmacy, planCode: plan, promoCode: code || null, packageCode: package_code || null }));
   } catch (err) {
     sendBillingError(res, err, next);
   }
@@ -155,12 +164,22 @@ router.post("/quote", auth, perUser(30), async (req, res, next) => {
 // POST /api/billing/checkout { plan, code? }
 router.post("/checkout", auth, perUser(10), async (req, res, next) => {
   try {
-    const { plan, code } = parse(planSchema, req.body);
-    await requirePricesLive();
+    const { plan, code, package_code } = parse(planSchema, req.body);
+    if (!package_code) await requirePricesLive();
     const pharmacy = await loadPharmacy(req);
     res.json(
-      await orders.createCheckout(mongoose.connection.db, { user: req.user, pharmacy, planCode: plan, promoCode: code || null, billing: req.body.billing || null })
+      await orders.createCheckout(mongoose.connection.db, { user: req.user, pharmacy, planCode: plan, promoCode: code || null, packageCode: package_code || null, billing: req.body.billing || null })
     );
+  } catch (err) {
+    sendBillingError(res, err, next);
+  }
+});
+
+// POST /api/billing/code { code } — what kind of code this is (nothing is used up)
+router.post("/code", auth, perUser(20), async (req, res, next) => {
+  try {
+    const { code } = parse(codeSchema, req.body);
+    res.json(await promos.describeCode(mongoose.connection.db, code, { pharmacyId: req.account_id || req.user.pharmacy_id }));
   } catch (err) {
     sendBillingError(res, err, next);
   }

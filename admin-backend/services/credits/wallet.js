@@ -13,6 +13,8 @@
 // COPY of backend-node/services/credits/wallet.js (separately deployed app). KEEP IN SYNC.
 const crypto = require("crypto");
 
+const features = require("../access/features");
+
 const WALLETS = "credit_wallets";
 const LEDGER = "credit_transactions";
 
@@ -65,6 +67,8 @@ function planBudget(config, sub, w, now = new Date()) {
 function allowanceCredits(config, pharmacy, wallet) {
   const sub = pharmacy?.subscription;
   if (!isActiveSub(sub)) return 0;
+  // Plans without AI (Basic, custom packages without it) get no daily credits
+  if (!features.has(features.resolve(pharmacy), "ai.credits.use")) return 0;
   if (wallet?.daily_override_credits !== null && wallet?.daily_override_credits !== undefined) return Number(wallet.daily_override_credits) || 0;
   if (sub.kind === "TRIAL") return Number(config.trial_daily_credits) || 0;
   const b = planBudget(config, sub, wallet);
@@ -113,7 +117,16 @@ async function ensureWallet(db, pharmacyId) {
 }
 
 // The wallet with today's allowance in place
-async function getWallet(db, config, pharmacy) {
+// The pharmacy's plan and access fields, read when the caller passed only some
+const ACCESS_PROJECTION = { _id: 0, id: 1, subscription: 1, plan_access: 1, access_overrides: 1, account_overrides: 1 };
+async function withAccess(db, pharmacy) {
+  if (!pharmacy?.id || (pharmacy.subscription && ("plan_access" in pharmacy || "access_overrides" in pharmacy))) return pharmacy;
+  const fresh = await db.collection("pharmacies").findOne({ id: pharmacy.id }, { projection: ACCESS_PROJECTION });
+  return fresh ? { ...pharmacy, ...fresh } : pharmacy;
+}
+
+async function getWallet(db, config, pharmacyIn) {
+  const pharmacy = await withAccess(db, pharmacyIn);
   const today = todayIst();
   for (let i = 0; i < 5; i++) {
     const w = await ensureWallet(db, pharmacy.id);
@@ -295,7 +308,8 @@ async function remove(db, pharmacyId, { milli, ref, actor = null, note = "" }) {
 
 // Per-pharmacy daily allowance (credits), or null for the plan default.
 // Takes effect today: today's remaining moves by the difference.
-async function setDailyOverride(db, config, pharmacy, credits, actor = null) {
+async function setDailyOverride(db, config, pharmacyIn, credits, actor = null) {
+  const pharmacy = await withAccess(db, pharmacyIn);
   const w = await getWallet(db, config, pharmacy);
   const override = credits === null || credits === undefined || credits === "" ? null : Math.max(0, Number(credits));
   const newAllowance = toMilli(allowanceCredits(config, pharmacy, { ...w, daily_override_credits: override }));

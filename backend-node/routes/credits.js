@@ -20,7 +20,7 @@ const perUser = (limit) =>
   rateLimit({ windowMs: 60 * 1000, limit, keyGenerator: (req) => `u:${req.user.id}`, standardHeaders: "draft-8", legacyHeaders: false, message: { detail: "Too many requests. Please slow down." } });
 
 const loadPharmacy = async (req) => {
-  const p = await db().collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0, id: 1, name: 1, subscription: 1 } });
+  const p = await db().collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0, id: 1, name: 1, subscription: 1, plan_access: 1, access_overrides: 1, account_overrides: 1 } });
   if (!p) throw new BillingError("NO_PHARMACY", "Pharmacy not found", 404);
   return p;
 };
@@ -40,6 +40,8 @@ router.get("/", auth, async (req, res, next) => {
     res.json({
       wallet: credits.wallet.view(w),
       plan_daily: credits.wallet.allowanceCredits(cfg, pharmacy, w),
+      // Plans without AI (Basic) show the AI pages with an upgrade offer instead
+      ai_included: !!req.features && req.features.granted.has("ai.credits.use"),
       plan_year: budget ? { ends: budget.end, days_left: budget.daysLeft } : null,
       ai_mode: cfg.ai_mode,
       engines,

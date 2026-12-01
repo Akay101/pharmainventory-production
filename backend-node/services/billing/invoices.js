@@ -39,10 +39,14 @@ function invoiceLines(order) {
     return [{ description: `DavaDesk AI credits: ${order.pack_snapshot?.label || "pack"} (${order.pack_snapshot?.credits || 0} credits)`, qty: 1, unit_paise: taxable, gross_paise: taxable, discount_paise: 0, taxable_paise: taxable }];
   }
   const p = order.pricing || {};
-  const discount = (p.offer?.discount_paise || 0) + (p.promo?.discount_paise || 0);
+  const up = p.upgrade_credit || null;
+  const discount = (p.offer?.discount_paise || 0) + (p.promo?.discount_paise || 0) + (up?.applied_paise || 0);
+  const days = (order.plan_snapshot?.duration_days || 365) + (up?.extra_days || 0);
+  const what = order.plan_snapshot?.package ? `${order.plan_snapshot.name} (custom package)` : order.plan_snapshot?.name || order.plan;
+  const credit = up?.applied_paise ? `; less ${rs(up.applied_paise)} for ${up.days_left} unused day(s) of ${up.from_name || up.from_plan}` : "";
   return [
     {
-      description: `${order.plan_snapshot?.name || order.plan} subscription (${order.plan_snapshot?.duration_days || 365} days)`,
+      description: `${what} subscription (${days} days)${credit}`,
       qty: 1,
       unit_paise: p.base_paise ?? order.amount_paise,
       gross_paise: p.base_paise ?? order.amount_paise,

@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from "./ui/sheet";
 import { AI_LOGO_SRC } from "./scan/ScanUI";
 import { useTour } from "./tour/ProductTour";
 import { useGuide } from "./guide/GuideProvider";
+import { requireFeature } from "../lib/features";
 
 // Phone-only navigation (below md): a bottom tab bar like a native app, with
 // the rest of the app in a "More" sheet. Desktop keeps the top navigation.
@@ -88,8 +89,11 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
   const moreItems = items.filter((i) => !TAB_PATHS.includes(i.path));
   const moreActive = moreItems.some((i) => isActive(i.path));
 
+  // AI pages on a plan without AI: the upgrade offer instead
+  const AI_PATHS = { "/assistant": "ai.assistant", "/scan": "ai.scan_purchase", "/scan-bill": "ai.scan_billing" };
   const go = (path) => {
     setSheet(null);
+    if (AI_PATHS[path] && !requireFeature(AI_PATHS[path])) return;
     navigate(path);
   };
 

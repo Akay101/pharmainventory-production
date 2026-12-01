@@ -56,6 +56,7 @@ import { toast } from "sonner";
 import { DOWNLOADS_ENABLED, IS_DESKTOP, signOutDesktop, useDesktopStatus, useOnlineFeatures } from "../lib/desktop";
 import DesktopChoiceDialog from "./DesktopChoiceDialog";
 import AssistantLauncher from "./assistant/AssistantLauncher";
+import { requireFeature } from "../lib/features";
 import PlanBadge from "./PlanBadge";
 import NotificationCenter from "./NotificationCenter";
 import { BroadcastProvider, BroadcastBannerSlot } from "./broadcast/BroadcastProvider";
@@ -156,7 +157,7 @@ function HeaderCredits() {
   if (!data?.wallet) return null;
   return (
     <span data-tour="credits" className="flex">
-      <CreditsPill wallet={data.wallet} onOpen={() => setOpen(true)} />
+      <CreditsPill wallet={data.wallet} onOpen={() => requireFeature("ai.credits") && setOpen(true)} />
       <CreditsSheet open={open} onClose={() => setOpen(false)} data={data} refresh={refresh} />
     </span>
   );
@@ -197,7 +198,7 @@ const code_plan = (n) => (/^DavaDesk/.test(n) ? n : `${n} Plan`);
 const planLabel = (user) => {
   if (IS_DESKTOP) return "Desktop";
   const sub = user?.subscription;
-  const name = (code) => PLAN_NAMES[code] || code;
+  const name = (code) => (code === "CUSTOM" ? sub?.package_name || PLAN_NAMES.CUSTOM : PLAN_NAMES[code] || code);
   if (sub?.status === "TRIAL") return `${name(sub.plan)} Trial · ${sub.days_left}d left`;
   if (user?.subscription_plan) return code_plan(name(user.subscription_plan));
   return "No active plan";
@@ -249,7 +250,7 @@ export default function DashboardLayout() {
     ...filteredItems
       .filter((item) => item.shortcut)
       .map((item) => ({ combo: item.shortcut, label: item.label, group: "Go to", run: () => navigate(item.path) })),
-    ...(can("assistant", "read") ? [{ combo: "alt+j", label: "DavaDesk AI", group: "Go to", run: () => navigate("/assistant") }] : []),
+    ...(can("assistant", "read") ? [{ combo: "alt+j", label: "DavaDesk AI", group: "Go to", run: () => requireFeature("ai.assistant") && navigate("/assistant") }] : []),
     {
       combo: "alt+n",
       label: "New (bill, purchase, note… on this page; else a new bill)",
@@ -515,7 +516,7 @@ export default function DashboardLayout() {
               {/* Phone: DavaDesk AI lives in the header instead of a floating bubble */}
               {onlineFeatures && can("assistant", "read") && <button
                 type="button"
-                onClick={() => navigate("/assistant")}
+                onClick={() => requireFeature("ai.assistant") && navigate("/assistant")}
                 aria-label="Open DavaDesk AI"
                 data-tour="assistant-mobile"
                 className="md:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-border/60 active:scale-95"

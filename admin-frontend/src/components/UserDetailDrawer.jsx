@@ -29,6 +29,8 @@ import BottomDrawer from "./BottomDrawer";
 import SubscriptionActionDrawer, { StatusPill, fmtDate, fmtDateTime } from "./SubscriptionActionDrawer";
 import OffboardUserModal from "./OffboardUserModal";
 import ResetLinkDrawer from "./ResetLinkDrawer";
+import PharmacyAccessDrawer from "./PharmacyAccessDrawer";
+import { CalendarCog, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 const TONE = {
@@ -220,7 +222,7 @@ export default function UserDetailDrawer({ userId, onClose, onChanged, onDeleted
               <section className="p-4 rounded-2xl border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-black text-slate-900 text-sm">Subscription</h4>
-                  <StatusPill sub={sub} />
+                  <StatusPill sub={sub} names={data?.plan_names} />
                 </div>
                 {data.payments_summary?.payments > 0 && (
                   <div className="flex flex-wrap items-baseline justify-between gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
@@ -274,6 +276,22 @@ export default function UserDetailDrawer({ userId, onClose, onChanged, onDeleted
                         <CalendarPlus className="w-3.5 h-3.5" /> {sub.status === "TRIAL" ? "Extend trial" : "Extend subscription"}
                       </button>
                     )}
+                    {sub.plan && (
+                      <button
+                        onClick={() => setAction("set_end")}
+                        className="flex items-center gap-1 px-3 py-2 text-[11px] font-bold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        data-testid="user-set-end-date"
+                      >
+                        <CalendarCog className="w-3.5 h-3.5" /> Set end date
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setPanel("access")}
+                      className="flex items-center gap-1 px-3 py-2 text-[11px] font-bold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      data-testid="user-feature-access"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" /> Feature access
+                    </button>
                     {live && (
                       <button
                         onClick={() => setAction("change")}
@@ -479,6 +497,7 @@ export default function UserDetailDrawer({ userId, onClose, onChanged, onDeleted
       )}
 
       {panel === "resetLink" && data?.user && <ResetLinkDrawer user={data.user} onClose={() => setPanel(null)} />}
+      {panel === "access" && data?.pharmacy?.id && <PharmacyAccessDrawer pharmacyId={data.pharmacy.id} pharmacyName={data.pharmacy.name} onClose={() => setPanel(null)} onSaved={() => load?.()} />}
 
       {panel === "offboard" && (
         <OffboardUserModal

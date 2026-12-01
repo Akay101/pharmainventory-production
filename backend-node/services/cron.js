@@ -98,6 +98,15 @@ const startCronJobs = () => {
     })
   );
 
+  // Each pharmacy's copy of its plan's contents (read offline by the desktop app)
+  cron.schedule(
+    "*/10 * * * *",
+    job("plan-access-sync", 9 * 60 * 1000, async (db) => {
+      const n = await require("./billing/pricing").syncPlanAccess(db);
+      if (n) console.log(`[Cron] Plan contents refreshed on ${n} pharmacy(ies)`);
+    })
+  );
+
   // Catch missed webhooks, close abandoned checkouts and release their promos
   cron.schedule(
     "*/10 * * * *",

@@ -154,6 +154,16 @@ function compactResult(raw) {
 
 // The reply when a turn can't run for lack of credits
 function noCreditsReply(reason, lang, cfg) {
+  if (reason === "PLAN_NO_AI") {
+    return {
+      card: "DavaDesk AI is part of DavaDesk Complete.",
+      text: say(lang, {
+        en: "DavaDesk AI isn't included in your plan. Upgrade to DavaDesk Complete from Settings, Billing & plan to use it; everything else in the app works as usual.",
+        hinglish: "DavaDesk AI aapke plan mein shaamil nahi hai. Ise use karne ke liye Settings, Billing & plan se DavaDesk Complete lijiye; app ka baaki sab kaam normal chalega.",
+        hi: "DavaDesk AI आपके प्लान में शामिल नहीं है। इसे इस्तेमाल करने के लिए Settings, Billing & plan से DavaDesk Complete लीजिए; ऐप का बाकी सब काम सामान्य चलेगा।",
+      }),
+    };
+  }
   if (reason === "PHOTO_NEEDS_CREDITS") {
     return {
       card: "Reading photos needs AI credits.",
@@ -288,7 +298,7 @@ async function handle({ req, res, db }) {
       ctx.emit({ type: "credits", reason: decision.reason, text: reply.card });
       stream.send("delta", { text: reply.text });
       const savedBlocked = await store.addMessage(db, conversation.id, { role: "assistant", agent: "app", language: replyLang, text: reply.text, blocks: shown });
-      stream.send("done", { message: { ...savedBlocked, expires_at: undefined, _id: undefined }, credits: credits.wallet.view(decision.wallet), mode: "blocked" });
+      stream.send("done", { message: { ...savedBlocked, expires_at: undefined, _id: undefined }, credits: decision.wallet ? credits.wallet.view(decision.wallet) : null, mode: "blocked", ...(decision.locked ? { locked: decision.locked } : {}) });
       return;
     }
     ctx.mode = decision.mode;
