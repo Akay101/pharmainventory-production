@@ -121,9 +121,11 @@ import { marginLine, marginApplied, marginLabel } from "../lib/margin";
 import { scheduleOf, h1Names, recordScheduleLines, lineScheduleIn } from "../lib/scheduleH1";
 import PrescriptionAttach, { openPrescription, uploadPrescriptionFile } from "../components/billing/PrescriptionAttach";
 import PdfFormatPicker, { usePdfFormat } from "../components/PdfFormatPicker";
+import BillPdfTerms, { pdfTermsPayload, pdfTermsProblem } from "../components/billing/BillPdfTerms";
 import { SuggestionList, ProductDetailsSheet, SUGGESTION_FILTERS, filterSuggestions } from "../components/billing/ProductSuggestions";
 import { GuideButton } from "../components/guide/GuideProvider";
 import SalesReturnDialog from "../components/returns/SalesReturnDialog";
+import { firstMissing, isRequired } from "../lib/formRules";
 
 const LOCAL_STORAGE_KEY_BILL = "pharmalogy_bill_draft";
 
@@ -367,7 +369,9 @@ export default function BillingPage() {
   const [bills, setBills] = useState([]);
   const [totalBills, setTotalBills] = useState(0);
   const [loading, setLoading] = useState(true);
-  const { user, settings, rule } = useAuth();
+  const { user, settings, rule, pharmacy: rulesPharmacy } = useAuth();
+  // Settings, Forms & bills: which customer fields this pharmacy wants filled
+  const mobileRequired = isRequired(rulesPharmacy, "billing", "customer_mobile");
   // Hide what this user's access doesn't allow (the server enforces it too)
   const billAcc = useAccess("billing");
   const reportsAcc = useAccess("dashboard"); // Reports pages sit under the "dashboard" permission
@@ -398,7 +402,7 @@ export default function BillingPage() {
   const shownDetailErrors = detailsTried && !billWalkIn
     ? {
         ...customerDetailErrors(customerInfo.customer_details, { mobile: customerInfo.customer_mobile, email: customerInfo.customer_email }),
-        ...(newCustomerTyped && !String(customerInfo.customer_mobile || "").trim() ? { mobile: "Mobile is needed for a new customer" } : {}),
+        ...(newCustomerTyped && mobileRequired && !String(customerInfo.customer_mobile || "").trim() ? { mobile: "Mobile is needed for a new customer" } : {}),
       }
     : {};
   const [billDiscount, setBillDiscount] = useState(""); // text so it can be cleared; parse when used
@@ -2485,7 +2489,8 @@ export default function BillingPage() {
       openCustomerPicker();
       return;
     }
-    if (!walkIn && !customerInfo.customer_id && !validMobile(customerInfo.customer_mobile)) {
+    const typedMobile = String(customerInfo.customer_mobile || "").trim();
+    if (!walkIn && !customerInfo.customer_id && (mobileRequired || typedMobile) && !validMobile(customerInfo.customer_mobile)) {
       setDetailsTried(true);
       toast.error(customerInfo.customer_mobile ? "Mobile must be 10 digits, starting 6-9" : "Enter the new customer's mobile", { description: "A new customer is saved with their name and mobile. Use Walk-in for a quick bill." });
       document.querySelector('[data-testid="customer-mobile"]')?.focus();
@@ -2503,6 +2508,33 @@ export default function BillingPage() {
       return;
     }
 
+    // Other fields the pharmacy made required (Settings, Forms & bills)
+    const cd = customerInfo.customer_details || {};
+    const missingField = firstMissing(rulesPharmacy, "billing", [
+      ...(walkIn
+        ? []
+        : [
+            ["customer_email", "Customer email", customerInfo.customer_email],
+            ["customer_address", "Customer address", cd.address],
+            ["customer_city", "Customer city", cd.city],
+            ["customer_pincode", "Customer pincode", cd.pincode],
+            ["customer_gender", "Customer gender", cd.gender],
+            ["customer_dob", "Customer date of birth", cd.dob],
+            ["customer_gstin", "Customer GSTIN", cd.gstin],
+          ]),
+      ["doctor_name", "Doctor name", doctorName],
+    ]);
+    if (missingField) {
+      setDetailsTried(true);
+      if (/^customer_(address|city|pincode|gender|dob|gstin)$/.test(missingField.field)) setShowMoreDetails(true);
+      toast.error(`${missingField.label} is required`, { description: "Your pharmacy asks for it on every bill (Settings, Forms & bills)" });
+      return;
+    }
+    const takesMoney = isPaid || isAdvancePaid || (isCredit && parseFloat(paidNow) > 0);
+    if (isRequired(rulesPharmacy, "billing", "payment_mode") && takesMoney && (!paymentMode || paymentMode === "none")) {
+      toast.error("Choose the payment mode: Cash, UPI or Card", { description: "Your pharmacy asks for it on every paid bill" });
+      return;
+    }
     if (settings?.billing_payment_mode_mandatory && (isPaid || isAdvancePaid || (isCredit && parseFloat(paidNow) > 0)) && (!paymentMode || paymentMode === "none")) {
       toast.error("Payment mode is mandatory for paid or advance paid bills. Please select Cash, UPI, or Card.");
       return;
@@ -2642,6 +2674,7 @@ export default function BillingPage() {
       setRxServerNames([]);
       fetchDrafts();
 
+      setPdfTerms(undefined);
       setPdfConfirmDialog({ open: true, billId: response.data.bill?.id || response.data.id });
     } catch (error) {
       toast.error(error.response?.data?.detail || "Failed to create bill");
@@ -3060,7 +3093,7 @@ export default function BillingPage() {
       toast.error("Pick a customer, or type Walk-in");
       return;
     }
-    if (editNewCustomer && !validMobile(editingBillData.customer_mobile)) {
+    if (editNewCustomer && (mobileRequired || String(editingBillData.customer_mobile || "").trim()) && !validMobile(editingBillData.customer_mobile)) {
       toast.error(editingBillData.customer_mobile ? "Mobile must be 10 digits, starting 6-9" : "Enter the new customer's mobile", { description: "A new customer is saved with their name and mobile" });
       return;
     }
@@ -3244,10 +3277,18 @@ export default function BillingPage() {
   };
   const [pdfFor, setPdfFor] = useState(null); // bill picked from the list
   const [pdfFormat, setPdfFormat] = usePdfFormat("bill");
-  const generateBillPdf = async (billId, withQr) => {
+  // Terms changed in the PDF dialog (undefined = as they are)
+  const [pdfTerms, setPdfTerms] = useState(undefined);
+  const generateBillPdf = async (billId, withQr, terms = undefined) => {
+    const problem = pdfTermsProblem(terms);
+    if (problem) {
+      toast.error(problem);
+      return false;
+    }
     const win = window.open("", "_blank"); // inside the click, so pop-up blockers allow it
     try {
-      const response = await axios.post(`${API}/bills/${billId}/pdf`, { upi_qr: !!(withQr && hasUpiId), format: pdfFormat });
+      const response = await axios.post(`${API}/bills/${billId}/pdf`, { upi_qr: !!(withQr && hasUpiId), format: pdfFormat, ...pdfTermsPayload(terms) });
+      if (terms !== undefined) setBills((list) => list.map((b) => (b.id === billId ? { ...b, terms: terms === null ? undefined : terms } : b)));
       if (response.data.pdf_url) {
         if (win) win.location.href = response.data.pdf_url;
         else window.open(response.data.pdf_url, "_blank");
@@ -3258,7 +3299,10 @@ export default function BillingPage() {
       toast.error(error.response?.data?.detail || "Failed to generate PDF");
     }
   };
-  const handleGeneratePdf = (billId) => setPdfFor(bills.find((b) => b.id === billId) || { id: billId });
+  const handleGeneratePdf = (billId) => {
+    setPdfTerms(undefined);
+    setPdfFor(bills.find((b) => b.id === billId) || { id: billId });
+  };
 
   // "With UPI QR" / "Without QR" choice, used by both PDF prompts
   const pdfQrChoice = (bill) => {
@@ -4015,10 +4059,10 @@ export default function BillingPage() {
 
               <div className="space-y-1 w-[130px] relative">
                 <Label className="text-[11px] font-extrabold text-foreground/80">
-                  {newCustomerTyped ? "Mobile *" : "Mobile"}
+                  {newCustomerTyped && mobileRequired ? "Mobile *" : "Mobile"}
                 </Label>
                 <Input
-                  placeholder={billWalkIn ? "Not needed" : newCustomerTyped ? "10-digit mobile" : "Optional"}
+                  placeholder={billWalkIn ? "Not needed" : newCustomerTyped && mobileRequired ? "10-digit mobile" : "Optional"}
                   disabled={billWalkIn}
                   value={customerInfo.customer_mobile || ""}
                   onChange={(e) =>
@@ -7748,7 +7792,7 @@ export default function BillingPage() {
         }}
       >
         <AlertDialogContent
-          className="glass bg-card/95 border border-border/80 shadow-2xl rounded-2xl p-6"
+          className="glass bg-card/95 border border-border/80 shadow-2xl rounded-2xl p-6 max-h-[92dvh] overflow-y-auto"
           onCloseAutoFocus={(e) => {
             // Next customer: Enter on New Bill
             e.preventDefault();
@@ -7766,6 +7810,7 @@ export default function BillingPage() {
           </AlertDialogHeader>
           <PdfFormatPicker value={pdfFormat} onChange={setPdfFormat} />
           {pdfQrChoice(bills.find((b) => b.id === pdfConfirmDialog.billId) || null)}
+          <BillPdfTerms bill={bills.find((b) => b.id === pdfConfirmDialog.billId) || null} value={pdfTerms} onChange={setPdfTerms} />
           <AlertDialogFooter className="gap-2 mt-4">
             <AlertDialogCancel className="rounded-xl border-border/80 hover:bg-muted/80 h-10 px-4 transition-all">
               Skip
@@ -7774,7 +7819,8 @@ export default function BillingPage() {
               className="rounded-xl text-primary-foreground shadow-md h-10 px-4 font-semibold transition-all hover:scale-[1.02] active:scale-[0.98] bg-primary hover:bg-primary/90"
               onClick={async () => {
                 if (!pdfConfirmDialog.billId) return;
-                await generateBillPdf(pdfConfirmDialog.billId, pdfWithQr);
+                if ((await generateBillPdf(pdfConfirmDialog.billId, pdfWithQr, pdfTerms)) === false) return;
+                setPdfTerms(undefined);
                 setPdfConfirmDialog({ open: false, billId: null });
                 handleCancelNewBill();
                 fetchData();
@@ -8234,7 +8280,7 @@ export default function BillingPage() {
         </DialogContent>
       </Dialog>
       <Dialog open={!!pdfFor} onOpenChange={(o) => !o && setPdfFor(null)}>
-        <DialogContent className="max-w-md rounded-3xl p-5 sm:p-6">
+        <DialogContent className="max-w-md rounded-3xl p-5 sm:p-6 max-h-[92dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-black">
               <FileText className="h-5 w-5 text-orange-500" /> Bill PDF
@@ -8243,6 +8289,7 @@ export default function BillingPage() {
           </DialogHeader>
           <PdfFormatPicker value={pdfFormat} onChange={setPdfFormat} />
           {pdfFor && pdfQrChoice(pdfFor.bill_no ? pdfFor : null)}
+          {pdfFor && <BillPdfTerms bill={pdfFor} value={pdfTerms} onChange={setPdfTerms} />}
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={() => setPdfFor(null)} className="rounded-xl text-xs font-bold">
               Cancel
@@ -8253,8 +8300,10 @@ export default function BillingPage() {
               data-shortcut="save"
               onClick={() => {
                 const id = pdfFor.id;
+                if (pdfTermsProblem(pdfTerms)) return toast.error(pdfTermsProblem(pdfTerms));
                 setPdfFor(null);
-                generateBillPdf(id, pdfWithQr);
+                generateBillPdf(id, pdfWithQr, pdfTerms);
+                setPdfTerms(undefined);
               }}
               className="rounded-xl bg-primary text-xs font-bold text-primary-foreground hover:bg-primary/90"
             >

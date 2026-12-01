@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const mongoose = require("mongoose");
+const formRules = require("../utils/formRules");
 const { queueGlobalCheck } = require("../services/globalReview");
 const { v4: uuidv4 } = require("uuid");
 const { auth } = require("../middleware/auth");
@@ -381,7 +382,12 @@ router.post("/ensure-global", auth, requireSubscription(), catalogLimiter, async
 // POST /api/suppliers
 router.post("/", auth, requireSubscription(), async (req, res, next) => {
   try {
+    // The purchase form's quick add sends phone / gstin
+    if (req.body.contact === undefined && req.body.phone !== undefined) req.body.contact = req.body.phone;
+    if (req.body.gst_no === undefined && req.body.gstin !== undefined) req.body.gst_no = req.body.gstin;
     const { name, contact, email, address, gst_no, notes } = req.body;
+    const formRule = formRules.checkSimple(await formRules.load(mongoose.connection.db, req.user.pharmacy_id), "supplier", req.body);
+    if (formRule) return res.status(formRule.status).json(formRule.body);
     const dl_no = String(req.body.dl_no || "").trim().slice(0, 120) || null; // drug licence number(s)
     const db = mongoose.connection.db;
     const defaultMargin = req.body.default_margin_percent;
@@ -395,6 +401,7 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
       pharmacy_id: req.user.pharmacy_id,
       name,
       contact: contact || null,
+      phone: contact || null,
       email: email || null,
       address: address || null,
       gst_no: gst_no || null,
@@ -468,9 +475,16 @@ router.put(
   requireSubscription(),
   async (req, res, next) => {
     try {
+      // The supplier form sends phone / gstin
+      if (req.body.contact === undefined && req.body.phone !== undefined) req.body.contact = req.body.phone;
+      if (req.body.gst_no === undefined && req.body.gstin !== undefined) req.body.gst_no = req.body.gstin;
       const { name, contact, email, address, gst_no, notes } = req.body;
       const db = mongoose.connection.db;
+      const existing = await db.collection("suppliers").findOne({ id: req.params.supplier_id, pharmacy_id: req.user.pharmacy_id }, { projection: { _id: 0 } });
+      const formRule = formRules.checkSimple(await formRules.load(db, req.user.pharmacy_id), "supplier", req.body, existing);
+      if (formRule) return res.status(formRule.status).json(formRule.body);
       const set = { name, contact, email, address, gst_no, notes };
+      if (contact !== undefined) set.phone = contact; // both names are read across the app
       if (req.body.dl_no !== undefined) set.dl_no = String(req.body.dl_no || "").trim().slice(0, 120) || null;
       // Only touched when sent, so older clients don't wipe it
       if (req.body.default_margin_percent !== undefined) {

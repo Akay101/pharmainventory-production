@@ -2,6 +2,7 @@ const express = require("express");
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const router = express.Router();
 const mongoose = require("mongoose");
+const formRules = require("../utils/formRules");
 const { queueGlobalCheck } = require("../services/globalReview");
 const { v4: uuidv4 } = require("uuid");
 const axios = require("axios");
@@ -610,6 +611,14 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
       payment_mode,
     } = req.body;
     const db = mongoose.connection.db;
+
+    // Fields the pharmacy wants filled (Settings, Forms)
+    const formRule = formRules.checkPurchase(await formRules.load(db, req.user.pharmacy_id), req.body);
+    if (formRule) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(formRule.status).json(formRule.body);
+    }
 
     // Validate payment mode against mandatory settings preference
     const userPrefs = await db
@@ -1289,6 +1298,14 @@ router.put(
         payment_mode,
       } = req.body;
       const db = mongoose.connection.db;
+
+      // Fields the pharmacy wants filled (Settings, Forms). An edit sends the whole purchase.
+      const formRule = formRules.checkPurchase(await formRules.load(db, req.user.pharmacy_id), req.body);
+      if (formRule) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(formRule.status).json(formRule.body);
+      }
 
       // Validate payment mode against mandatory settings preference
       const userPrefs = await db

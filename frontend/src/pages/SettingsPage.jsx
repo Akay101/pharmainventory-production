@@ -26,11 +26,12 @@ import { Settings, Building2, User, Loader2, Save, Upload, Database, Download, F
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
 import PharmacySettings from "../components/settings/PharmacySettings";
+import FormsSettings from "../components/settings/FormsSettings";
 import ProfileSettings from "../components/settings/ProfileSettings";
 import DeviceManager from "../components/settings/DeviceManager";
 import BillingPlanSettings from "../components/settings/BillingPlanSettings";
 import { useSearchParams } from "react-router-dom";
-import { Laptop, Lock, Receipt } from "lucide-react";
+import { Laptop, ListChecks, Lock, Receipt } from "lucide-react";
 
 export default function SettingsPage() {
   const { user, isAdmin, settings, settingsDefinitions, updateSetting, fetchSettings, can } = useAuth();
@@ -39,7 +40,7 @@ export default function SettingsPage() {
   const canEditPharmacy = can("settings", "update");
   const [numberDrafts, setNumberDrafts] = useState({}); // typed text, so a number field can be cleared
   const [searchParams] = useSearchParams();
-  const TABS = ["pharmacy", "profile", "preferences", "devices", "billing", "data"];
+  const TABS = ["pharmacy", "forms", "profile", "preferences", "devices", "billing", "data"];
   const [tab, setTab] = useState(() => {
     const asked = TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "pharmacy";
     return asked === "pharmacy" && !can("settings", "read") ? "profile" : asked;
@@ -298,6 +299,12 @@ export default function SettingsPage() {
               {pharmacyDirty && <span className="ml-2 w-1.5 h-1.5 rounded-full bg-amber-500" title="Unsaved changes" />}
             </TabsTrigger>
           )}
+          {canSeePharmacy && (
+            <TabsTrigger value="forms" data-testid="settings-tab-forms">
+              <ListChecks className="w-4 h-4 mr-2" />
+              Forms &amp; bills
+            </TabsTrigger>
+          )}
           <TabsTrigger value="profile" data-testid="settings-tab-profile">
             <User className="w-4 h-4 mr-2" />
             Profile
@@ -337,6 +344,12 @@ export default function SettingsPage() {
             <fieldset disabled={!canEditPharmacy} className="min-w-0 disabled:opacity-90">
               <PharmacySettings active={tab === "pharmacy"} onDirtyChange={setPharmacyDirty} />
             </fieldset>
+          </TabsContent>
+        )}
+
+        {canSeePharmacy && (
+          <TabsContent value="forms">
+            <FormsSettings />
           </TabsContent>
         )}
 

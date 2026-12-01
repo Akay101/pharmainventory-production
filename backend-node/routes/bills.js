@@ -20,6 +20,8 @@ const multer = require("multer");
 const prescriptions = require("../services/prescriptions");
 const { scheduleLines } = require("../utils/scheduleH1");
 const { cleanCustomerDetails, firstError } = require("../utils/customerDetails");
+const formRules = require("../utils/formRules");
+const billTerms = require("../utils/billTerms");
 const prescriptionUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: prescriptions.MAX_BYTES } });
 const { requireSubscription } = require("../middleware/subscription");
 const { catalogLimiter, GLOBAL_PAGE_SIZE, GLOBAL_MAX_PAGES, MIN_GLOBAL_QUERY } = require("../middleware/security");
@@ -78,7 +80,7 @@ async function findCustomer(db, pharmacyId, { name, mobile }) {
 
 // Checked before anything is saved: walk-in bills can't run on udhar or advance
 // (there's no one to owe it), and a new customer needs their mobile
-async function billCustomerRule(db, pharmacyId, body) {
+async function billCustomerRule(db, pharmacyId, body, rules = null) {
   const on = (v) => v === true || v === "true";
   if (isWalkIn(body)) {
     if (on(body.is_credit) || on(body.is_advance_paid)) {
@@ -88,10 +90,23 @@ async function billCustomerRule(db, pharmacyId, body) {
   }
   if (body.customer_id) return null;
   if (await findCustomer(db, pharmacyId, { name: body.customer_name, mobile: body.customer_mobile })) return null;
+  // Settings, Forms can make the mobile optional; a mobile that is typed must still be real
+  const mobileOptional = rules?.billing?.customer_mobile === "optional";
+  const typed = String(body.customer_mobile || "").trim();
+  if (mobileOptional && !typed) return null;
   if (!newCustomerMobile(body.customer_mobile)) {
-    return { detail: "Enter the new customer's 10-digit mobile, or bill as walk-in", code: "CUSTOMER_MOBILE" };
+    return mobileOptional
+      ? { detail: "That mobile doesn't look right: enter 10 digits starting 6-9, or leave it empty", code: "CUSTOMER_MOBILE" }
+      : { detail: "Enter the new customer's 10-digit mobile, or bill as walk-in", code: "CUSTOMER_MOBILE" };
   }
   return null;
+}
+
+// The pharmacy's Settings, Forms rules for a bill (customer details, doctor, payment mode)
+async function billFormRule(db, pharmacyId, body, rules) {
+  const customer = body.customer_id ? await db.collection("customers").findOne({ id: body.customer_id, pharmacy_id: pharmacyId }, { projection: { _id: 0 } }) : null;
+  const r = formRules.checkBill(rules, body, { walkIn: isWalkIn(body), customer });
+  return r ? r.body : null;
 }
 
 // The customer a bill typed by name (no one picked from the list) belongs to: the
@@ -811,8 +826,11 @@ router.post("/", auth, requireSubscription(), async (req, res, next) => {
     if (rule) return res.status(rule.status).json(rule.body);
     const extra = billCustomerDetails(req.body);
     if (extra.error) return res.status(400).json(extra.error);
-    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body);
+    const formRuleSet = await formRules.load(mongoose.connection.db, req.user.pharmacy_id);
+    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body, formRuleSet);
     if (customerRule) return res.status(400).json(customerRule);
+    const formRule = await billFormRule(mongoose.connection.db, req.user.pharmacy_id, req.body, formRuleSet);
+    if (formRule) return res.status(400).json(formRule);
     const walkIn = isWalkIn(req.body);
     const {
       customer_id,
@@ -1171,8 +1189,11 @@ router.put("/:bill_id", auth, requireSubscription(), async (req, res, next) => {
     }
     const extra = billCustomerDetails(req.body);
     if (extra.error) return res.status(400).json(extra.error);
-    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body);
+    const formRuleSet = await formRules.load(mongoose.connection.db, req.user.pharmacy_id);
+    const customerRule = await billCustomerRule(mongoose.connection.db, req.user.pharmacy_id, req.body, formRuleSet);
     if (customerRule) return res.status(400).json(customerRule);
+    const formRule = await billFormRule(mongoose.connection.db, req.user.pharmacy_id, req.body, formRuleSet);
+    if (formRule) return res.status(400).json(formRule);
     const walkIn = isWalkIn(req.body);
     const {
       customer_id,
@@ -1826,6 +1847,7 @@ router.post(
         bank_holder: pharmacyDoc.bank_holder || "",
         upi_id: pharmacyDoc.upi_id || "",
         gst_no: pharmacyDoc.gst_no || "",
+        bill_terms: pharmacyDoc.bill_terms || null,
         created_at: pharmacyDoc.created_at || null
       } : {
         id: null,
@@ -1857,7 +1879,22 @@ router.post(
         bill.schedule_lines = await scheduleLines(db, req.user.pharmacy_id, bill.items || []);
         if (bill.schedule_h1_items === undefined) bill.schedule_h1_items = bill.schedule_lines.filter((l) => l.schedule === "H1").map((l) => l.product_name);
       }
+      // Terms changed while making this PDF: kept on the bill for every later copy
+      // (a list, [] for none; null goes back to the pharmacy's default)
+      let termsUpdate = null;
+      if (req.body && Object.prototype.hasOwnProperty.call(req.body, "terms")) {
+        const t = billTerms.clean(req.body.terms);
+        if (t.error) return res.status(400).json({ detail: t.error, code: "TERMS_INVALID" });
+        if (t.points === null) {
+          delete bill.terms;
+          termsUpdate = { $unset: { terms: "" } };
+        } else {
+          bill.terms = t.points;
+          termsUpdate = { $set: { terms: t.points } };
+        }
+      }
       const pdfBuffer = await generateBillPDF(invoicedView(bill), pharmacy, { upiQr, format });
+      if (termsUpdate) await db.collection("bills").updateOne({ id: req.params.bill_id, pharmacy_id: req.user.pharmacy_id }, termsUpdate);
 
       // Upload to R2
       const key = `bills/${req.user.pharmacy_id}/${bill.bill_no}${format && format !== LEGACY_FORMAT ? `-${format}` : ""}.pdf`;

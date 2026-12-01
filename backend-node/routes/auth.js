@@ -1,5 +1,7 @@
 const express = require("express");
 const features = require("../services/access/features");
+const formRules = require("../utils/formRules");
+const billTerms = require("../utils/billTerms");
 const router = express.Router();
 const bcrypt = require("bcryptjs");
 const mongoose = require("mongoose");
@@ -42,6 +44,10 @@ const normalizePharmacy = (pharmacy) => ({
   upi_id: pharmacy?.upi_id || "",
   gst_no: pharmacy?.gst_no || "",
   created_at: pharmacy?.created_at || null,
+  // Settings, Forms: which fields the pharmacy wants filled
+  form_rules: formRules.rulesOf(pharmacy),
+  // Bill PDF terms and conditions (default text, shown on every bill unless changed on it)
+  bill_terms: billTerms.termsOf(pharmacy),
 });
 
 // The only user fields ever sent to the client.

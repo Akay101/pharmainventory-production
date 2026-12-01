@@ -1,12 +1,48 @@
 const express = require("express");
 const router = express.Router();
 const mongoose = require("mongoose");
+const formRules = require("../utils/formRules");
+const billTerms = require("../utils/billTerms");
 const { auth, adminOnly } = require("../middleware/auth");
 const { uploadToR2, deleteFromR2 } = require("../services/r2");
 const { acceptImage, imageExtension, storeImageError } = require("../utils/imageUpload");
 const { normalizeUpiId, isValidUpiId, pharmacyUpiQr } = require("../utils/upi");
 
 const { requireSubscription } = require("../middleware/subscription");
+
+// GET /api/pharmacy/form-rules - which fields this pharmacy wants filled, with the form list
+router.get("/form-rules", auth, async (req, res, next) => {
+  try {
+    const p = await mongoose.connection.db.collection("pharmacies").findOne({ id: req.user.pharmacy_id }, { projection: { _id: 0, form_rules: 1 } });
+    res.json({ forms: formRules.FORMS, rules: formRules.rulesOf(p) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/pharmacy/form-rules { rules } - the owner or an admin decides, for everyone
+router.put("/form-rules", auth, requireSubscription(), adminOnly, express.json(), async (req, res, next) => {
+  try {
+    const rules = formRules.sanitize(req.body?.rules);
+    await mongoose.connection.db.collection("pharmacies").updateOne({ id: req.user.pharmacy_id }, { $set: { form_rules: rules, form_rules_updated_at: new Date(), form_rules_updated_by: req.user.id } });
+    res.json({ message: "Form settings saved. They apply to everyone in this pharmacy from their next save.", rules });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/pharmacy/bill-terms { enabled, points } - default terms printed on bill PDFs
+router.put("/bill-terms", auth, requireSubscription(), adminOnly, express.json(), async (req, res, next) => {
+  try {
+    const t = billTerms.clean(Array.isArray(req.body?.points) ? req.body.points : []);
+    if (t.error) return res.status(400).json({ detail: t.error, code: "TERMS_INVALID" });
+    const value = { enabled: req.body?.enabled === true, points: t.points || [], updated_at: new Date(), updated_by: req.user.id };
+    await mongoose.connection.db.collection("pharmacies").updateOne({ id: req.user.pharmacy_id }, { $set: { bill_terms: value } });
+    res.json({ message: value.enabled ? "Terms saved. New bill PDFs print them." : "Terms saved, switched off for bill PDFs.", bill_terms: billTerms.termsOf({ bill_terms: value }), limits: billTerms.LIMITS });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // PUT /api/pharmacy - Save the details and the logo together: if the image can't
 // be stored, none of the details are saved either.
