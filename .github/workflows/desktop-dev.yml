@@ -10,14 +10,21 @@ on:
       - "desktop/**"
       - ".github/workflows/desktop-dev.yml"
   workflow_dispatch:
+  # Safety net: every few hours, if the version apps receive is behind the
+  # dev code (a build failed and nobody re-ran it), build and publish it.
+  # When nothing is behind it stops after one quick check.
+  schedule:
+    - cron: "47 */3 * * *"
 
-# A newer push replaces a build still running
+# A newer push replaces a build still running; the scheduled check never cancels one
 concurrency:
-  group: desktop-dev
-  cancel-in-progress: true
+  group: desktop-dev-${{ github.event_name == 'schedule' && 'check' || 'build' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
+  # Dev stays on 0.1.x; production versions start at 1.0
   RELEASE_VERSION: 0.1.${{ github.run_number }}
+  CLOUD: https://api-dev.davadesk.in
 
 # Bash on every system: it stops at the first failed command. PowerShell, the Windows
 # default, only reports the last one, which hides a failed install.
@@ -27,12 +34,59 @@ defaults:
 
 jobs:
   ####################################################
+  # PLAN: which commit to build, and whether to build at all
+  ####################################################
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      go: ${{ steps.p.outputs.go }}
+      sha: ${{ steps.p.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # a scheduled run starts from the default branch, which is dev's own
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.sha }}
+          fetch-depth: 0
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # a build already on its way will publish: don't start a second one
+          RUNNING=$(gh run list -R "$GITHUB_REPOSITORY" --workflow desktop-dev.yml --json status,event --jq '[.[] | select(.event != "schedule" and (.status == "in_progress" or .status == "queued"))] | length' || echo 0)
+          if [ "${RUNNING:-0}" != "0" ]; then
+            echo "A build is already running"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # the newest commit that changes the app, against what apps last received
+          LAST=$(git log -1 --format=%H HEAD -- frontend backend-node desktop .github/workflows/desktop-dev.yml)
+          PUB=$(curl -fsSL "$CLOUD/api/desktop/releases/latest.json" | jq -r '.commit // empty' || true)
+          echo "Latest app change: $LAST / published: ${PUB:-none}"
+          if [ -n "$PUB" ] && git cat-file -e "$PUB" 2>/dev/null && git merge-base --is-ancestor "$LAST" "$PUB"; then
+            echo "Apps already have the latest version"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Apps are behind dev: building and publishing $SHA"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  ####################################################
   # CHECKS: nothing is built if these fail
   ####################################################
   checks:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -60,10 +114,14 @@ jobs:
   # BUILD INSTALLERS
   ####################################################
   build-mac:
-    needs: checks
+    needs: [plan, checks]
     runs-on: macos-15
+    # GitHub sometimes has no Apple Silicon Mac free; the backup below takes over
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -83,11 +141,45 @@ jobs:
             desktop/dist-dev/*.blockmap
             desktop/dist-dev/latest-mac.yml
 
-  build-windows:
-    needs: checks
-    runs-on: windows-latest
+  # The same Mac build on GitHub's Intel Macs, only when the one above didn't
+  # finish (e.g. "not acquired by Runner"). It builds both kinds of Mac app too.
+  build-mac-backup:
+    needs: [plan, checks, build-mac]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.build-mac.result != 'success' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          (cd frontend && npm install --no-audit --no-fund --legacy-peer-deps)
+          npm ci --prefix desktop --no-audit --no-fund
+      - name: Build Mac installers (Intel and Apple Silicon)
+        run: node desktop/scripts/build-release.js dev mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          retention-days: 3
+          overwrite: true
+          path: |
+            desktop/dist-dev/*.dmg
+            desktop/dist-dev/*.zip
+            desktop/dist-dev/*.blockmap
+            desktop/dist-dev/latest-mac.yml
+
+  build-windows:
+    needs: [plan, checks]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -110,11 +202,15 @@ jobs:
   # PUBLISH TO S3, USING THE DEV SERVER'S AWS ACCESS
   ####################################################
   publish:
-    needs: [build-mac, build-windows]
+    needs: [plan, build-mac, build-mac-backup, build-windows]
+    # Windows plus either Mac build
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' && (needs.build-mac.result == 'success' || needs.build-mac-backup.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
     steps:
       # Apps update themselves as soon as this publishes, so the cloud they talk to
       # must already run the same code
@@ -123,7 +219,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for i in $(seq 1 120); do
-            state=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy.yml --commit "$GITHUB_SHA" --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' || true)
+            state=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy.yml --commit "$SHA" --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' || true)
             echo "Cloud deploy: ${state:-not started}"
             case "$state" in
               "completed success") exit 0 ;;
@@ -133,9 +229,10 @@ jobs:
           done
           echo "The cloud deploy didn't finish within 30 minutes"; exit 1
       - name: Cloud is answering
-        run: curl -fsS --retry 10 --retry-delay 6 --retry-all-errors https://api-dev.davadesk.in/health
+        run: curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$CLOUD/health"
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
@@ -147,10 +244,10 @@ jobs:
           cp desktop/config/release.json release/files/release.json
           # What changed, for the version history shown in the app: since the last
           # version apps actually got (a failed build publishes nothing), else this push
-          BEFORE=$(curl -fsSL https://api-dev.davadesk.in/api/desktop/releases/latest.json | jq -r '.commit // empty' || true)
+          BEFORE=$(curl -fsSL "$CLOUD/api/desktop/releases/latest.json" | jq -r '.commit // empty' || true)
           git cat-file -e "$BEFORE" 2>/dev/null || BEFORE="${{ github.event.before }}"
           if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
-            git log --no-merges --pretty=%s "$BEFORE..${{ github.sha }}" > release/files/notes.txt
+            git log --no-merges --pretty=%s "$BEFORE..$SHA" > release/files/notes.txt
           else
             git log -1 --no-merges --pretty=%s > release/files/notes.txt
           fi
@@ -181,7 +278,7 @@ jobs:
             docker run --rm \
               --env-file "$HOME/pharmainventory-production/backend-node/.env" \
               -e NODE_PATH=/app/node_modules \
-              -e RELEASE_COMMIT=${{ github.sha }} \
+              -e RELEASE_COMMIT=${{ needs.plan.outputs.sha }} \
               -v "$DIR/release:/rel:ro" \
               pharmalogy/pharmalogy-backend \
               node /rel/publish-release.js /rel/files dev ${{ env.RELEASE_VERSION }}
