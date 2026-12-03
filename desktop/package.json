@@ -28,7 +28,7 @@
     "prepare:all": "npm run prepare:backend && npm run prepare:web",
     "start": "npm run prepare:backend && electron .",
     "test:db": "ELECTRON_RUN_AS_NODE=1 electron --test test/docdb.test.js",
-    "test:api": "npm run prepare:backend && ELECTRON_RUN_AS_NODE=1 electron --test test/api.test.js test/access.test.js test/plans.test.js test/forms.test.js",
+    "test:api": "npm run prepare:backend && ELECTRON_RUN_AS_NODE=1 electron --test test/api.test.js test/access.test.js test/plans.test.js test/forms.test.js test/crm.test.js",
     "test": "npm run check && npm run test:db && npm run test:api && npm run test:sync",
     "dist:mac": "npm run prepare:all && electron-builder --mac --x64 --arm64",
     "dist:win": "npm run prepare:all && electron-builder --win --x64",

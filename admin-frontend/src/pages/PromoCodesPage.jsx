@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import React, { useState } from "react";
 import {
   Ticket,
@@ -205,7 +206,7 @@ export default function PromoCodesPage({
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <DataTable className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4 min-w-[150px] whitespace-nowrap">Promo Code</th>
@@ -304,7 +305,7 @@ export default function PromoCodesPage({
                 ))
               )}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </div>
     </div>

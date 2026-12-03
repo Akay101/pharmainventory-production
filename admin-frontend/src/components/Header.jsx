@@ -8,23 +8,21 @@ import {
   LogOut,
   ShieldCheck,
 } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useAdmin } from "../layout/AdminContext";
 
-export default function Header({
-  activeEnv,
-  onEnvChange,
-  envStatus,
-  onRefresh,
-  isRefreshing,
-  onToggleMobileMenu,
-  searchQuery,
-  onSearchChange,
-}) {
+export default function Header({ onToggleMobileMenu }) {
+  const { env: activeEnv, switchEnv: onEnvChange, envStatus, refresh, search: searchQuery, setSearch: onSearchChange } = useAdmin();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  // Typing narrows the list you are on; anywhere else, Enter looks in the CRM
+  const searchesHere = ["/pharmacies", "/users", "/promos", "/crm/leads"].some((p) => pathname === p);
   const { user, sessionRemainingText, logout } = useAuth();
   const currentStatus = envStatus?.[activeEnv] || {};
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-2.5 transition-all">
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 py-2.5 transition-all">
       <div className="flex items-center justify-between gap-3">
         {/* Left: Mobile hamburger & DavaDesk Brand */}
         <div className="flex items-center gap-3 shrink-0">
@@ -43,7 +41,7 @@ export default function Header({
               className="w-7 h-7 sm:w-8 sm:h-8 object-contain"
             />
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-slate-900 tracking-tight text-base sm:text-lg">
+              <span className="hidden sm:inline font-extrabold text-slate-900 tracking-tight text-lg">
                 DavaDesk
               </span>
               <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 hidden sm:inline-block whitespace-nowrap">
@@ -61,12 +59,10 @@ export default function Header({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search customers, pharmacies, leads, promo codes..."
+              onKeyDown={(e) => e.key === "Enter" && !searchesHere && searchQuery.trim() && navigate("/crm/leads")}
+              placeholder={searchesHere ? "Search this list" : "Search leads, then press Enter"}
               className="w-full pl-9 pr-10 py-1.5 text-xs sm:text-sm bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-xl border border-transparent focus:border-orange-500 focus:outline-none transition-all shadow-inner"
             />
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-              ⌘K
-            </kbd>
           </div>
         </div>
 
@@ -87,7 +83,7 @@ export default function Header({
           <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shadow-xs">
             <button
               onClick={() => onEnvChange("dev")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
                 activeEnv === "dev"
                   ? "bg-white text-emerald-800 shadow-sm border border-emerald-200"
                   : "text-slate-500 hover:text-slate-900"
@@ -111,7 +107,7 @@ export default function Header({
 
             <button
               onClick={() => onEnvChange("prod")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
                 activeEnv === "prod"
                   ? "bg-white text-emerald-800 shadow-sm border border-emerald-200"
                   : "text-slate-500 hover:text-slate-900"
@@ -136,15 +132,12 @@ export default function Header({
 
           {/* Refresh Button */}
           <button
-            onClick={onRefresh}
-            disabled={isRefreshing}
+            onClick={refresh}
             className="p-2 text-slate-600 hover:text-orange-600 hover:bg-slate-100 rounded-xl transition-colors border border-slate-200/60"
             title="Refresh current data"
             aria-label="Refresh"
           >
-            <RefreshCw
-              className={`w-4 h-4 ${isRefreshing ? "animate-spin text-orange-600" : ""}`}
-            />
+            <RefreshCw className="w-4 h-4" />
           </button>
 
           {/* User Profile & Quick Logout on Header */}

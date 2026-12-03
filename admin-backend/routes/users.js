@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { resolveDbEnv } = require("../db/connections");
 const { describe } = require("../services/billing/subscriptions");
+const sales = require("../services/crm/sales");
 const { userJourney, pendingJourney } = require("../services/journey");
 const { offerIndex, SOURCE: OFFER_SOURCE } = require("../services/offerLeads");
 const crypto = require("crypto");
@@ -14,7 +15,7 @@ const W = require("../services/credits/wallet");
 const otp = require("../services/actionOtp");
 const offboard = require("../services/offboard");
 
-router.use(resolveDbEnv);
+router.use(resolveDbEnv, require("../services/crm/baseline").withBaseline);
 
 // GET /api/users - List all users with pagination, search, status filter
 router.get("/", async (req, res, next) => {
@@ -34,11 +35,20 @@ router.get("/", async (req, res, next) => {
         .catch(() => []),
       db
         .collection("payment_orders")
-        .aggregate([{ $match: { status: "PAID" } }, { $group: { _id: "$pharmacy_id", total: { $sum: "$amount_paise" }, n: { $sum: 1 } } }])
+        .aggregate([{ $match: sales.SALE_FILTER }, { $group: { _id: "$pharmacy_id", total: { $sum: "$amount_paise" }, n: { $sum: 1 } } }])
         .toArray()
         .catch(() => []),
     ]);
     const paidBy = new Map(paidTotals.map((t) => [t._id, t]));
+    // Paid outside the app, recorded by hand in the CRM (on the owner's lead)
+    const ownerPharmacy = new Map(users.map((u) => [u.id, u.pharmacy_id]));
+    const manual = await db.collection("admin_leads").find({ manual_conversion: { $exists: true } }, { projection: { _id: 0, lead_id: 1, manual_conversion: 1 } }).toArray().catch(() => []);
+    for (const m of manual) {
+      const pid = m.manual_conversion && ownerPharmacy.get(m.lead_id);
+      if (!pid) continue;
+      const t = paidBy.get(pid) || { total: 0, n: 0 };
+      paidBy.set(pid, { total: t.total + (m.manual_conversion.amount_paise || 0), n: t.n + 1 });
+    }
 
     // 50-50 launch offer: redeemed one of its codes, or registered on the
     // website form with the same email / mobile. The registrations DB being
@@ -122,6 +132,7 @@ router.get("/", async (req, res, next) => {
         days_left: sub ? sub.days_left : null,
         total_paid_paise: paidBy.get(u.pharmacy_id)?.total || 0,
         payments: paidBy.get(u.pharmacy_id)?.n || 0,
+        paid: paidBy.has(u.pharmacy_id),
         is_subscribed: isSubscribed,
         status,
         kind: "USER",

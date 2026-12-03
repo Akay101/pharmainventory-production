@@ -1,3 +1,4 @@
+import { useNavigate, useParams } from "react-router-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Bug, CircleHelp, CreditCard, Lightbulb, LifeBuoy, Loader2, Lock, MessageSquare, RefreshCw, Search, Send, Store } from "lucide-react";
 import { toast } from "sonner";
@@ -197,6 +198,8 @@ export default function SupportPage({ activeEnv, onUnreadChange }) {
   const [list, setList] = useState({ tickets: [], counts: {}, pages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(null); // { ticket, pharmacy }
+  const { ticketId } = useParams();
+  const navigate = useNavigate();
   const [isWide, setIsWide] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
 
   useEffect(() => {
@@ -231,9 +234,13 @@ export default function SupportPage({ activeEnv, onUnreadChange }) {
     return () => clearTimeout(t);
   }, [load, search, activeEnv]);
 
-  const openTicket = async (id) => {
+  // The open query is the one in the address
+  const openTicket = (id) => navigate(`/support/${encodeURIComponent(id)}`, { replace: !!ticketId });
+  const wanted = useRef(null);
+  const showTicket = async (id) => {
     try {
       const res = await AdminAPI.getSupportTicket(id);
+      if (wanted.current !== id) return;
       setOpen(res.data);
       const wasUnread = list.tickets.some((t) => t.id === id && t.admin_unread);
       setList((l) => ({
@@ -244,8 +251,14 @@ export default function SupportPage({ activeEnv, onUnreadChange }) {
       if (wasUnread) onUnreadChange?.(Math.max(0, (list.counts?.unread || 0) - 1));
     } catch (err) {
       toast.error(apiError(err, "Couldn't open this query"));
+      navigate("/support", { replace: true });
     }
   };
+  useEffect(() => {
+    wanted.current = ticketId || null;
+    if (ticketId) showTicket(ticketId);
+    else setOpen(null);
+  }, [ticketId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = (ticket) => {
     setOpen((o) => (o ? { ...o, ticket } : o));
@@ -390,7 +403,7 @@ export default function SupportPage({ activeEnv, onUnreadChange }) {
       ) : (
         <>
           {listView}
-          <BottomDrawer isOpen={!!open} onClose={() => setOpen(null)} title={open?.ticket?.ticket_no || "Query"} subtitle={open?.ticket?.pharmacy_name}>
+          <BottomDrawer isOpen={!!open} onClose={() => navigate("/support")} title={open?.ticket?.ticket_no || "Query"} subtitle={open?.ticket?.pharmacy_name}>
             {open && <Thread key={open.ticket.id} data={open} onChanged={changed} />}
           </BottomDrawer>
         </>

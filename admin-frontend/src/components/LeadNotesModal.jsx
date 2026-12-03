@@ -22,7 +22,6 @@ export default function LeadNotesModal({
   onStatusChange,
 }) {
   const [noteText, setNoteText] = useState("");
-  const [author, setAuthor] = useState("DavaDesk Team");
   const [outcome, setOutcome] = useState("Spoke on phone - Interested");
   const [followUpDate, setFollowUpDate] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -46,7 +45,6 @@ export default function LeadNotesModal({
     try {
       await onAddNote(lead.lead_id, {
         text: noteText.trim(),
-        author: author.trim() || "DavaDesk Team",
         outcome,
         follow_up_date: followUpDate || null,
       });
@@ -210,7 +208,7 @@ export default function LeadNotesModal({
             required
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
                 Outcome
@@ -227,19 +225,6 @@ export default function LeadNotesModal({
                 <option value="Follow-up requested">Callback Requested</option>
                 <option value="Not interested right now">Not Interested</option>
               </select>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                Logged By
-              </label>
-              <input
-                type="text"
-                value={author}
-                onChange={(e) => setAuthor(e.target.value)}
-                placeholder="Your name"
-                className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none"
-              />
             </div>
 
             <div>

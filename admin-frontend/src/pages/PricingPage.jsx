@@ -42,11 +42,13 @@ const inputCls =
   "w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:border-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 const labelCls = "text-[11px] font-bold text-slate-500 uppercase tracking-wide";
 
+const editable = (plan) => ({ ...plan, features: plan.features || [] });
+
 function PlanEditor({ plan, offer, canEdit, onSaved, tree }) {
-  const [form, setForm] = useState(plan);
+  const [form, setForm] = useState(() => editable(plan));
   const [saving, setSaving] = useState(false);
   const [showAccess, setShowAccess] = useState(false);
-  useEffect(() => setForm(plan), [plan]);
+  useEffect(() => setForm(editable(plan)), [plan]);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(plan);
   const offerLive =

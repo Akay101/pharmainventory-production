@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { v4: uuidv4 } = require("uuid");
 const { resolveDbEnv } = require("../db/connections");
+const { loadAccounts } = require("../services/crm/accounts");
 
 // Public tracking endpoints (do not block if db isn't connected, gracefully handle)
 router.post("/visit", resolveDbEnv, async (req, res) => {
@@ -46,79 +47,34 @@ router.post("/event", resolveDbEnv, async (req, res) => {
   }
 });
 
-// GET /api/analytics/funnel - Funnel breakdown
-router.get("/funnel", resolveDbEnv, async (req, res, next) => {
+// GET /api/analytics/funnel - from sign-up to payment, counted per pharmacy
+// account. Visitors are shown only when the website reports visits here.
+router.get("/funnel", resolveDbEnv, require("../services/crm/baseline").withBaseline, async (req, res, next) => {
   try {
     const db = req.db;
-    const now = new Date();
-
-    const [
-      visitorsCount,
-      events,
-      pendingRegs,
-      users,
-      subscriptions,
-    ] = await Promise.all([
-      db.collection("admin_visitors").countDocuments().catch(() => 0),
-      db.collection("admin_events").find({}).toArray().catch(() => []),
-      db.collection("pending_registrations").countDocuments().catch(() => 0),
-      db.collection("users").find({}).toArray(),
-      db.collection("subscriptions").find({}).toArray(),
+    const [{ leads }, visits] = await Promise.all([
+      loadAccounts(db, { withOffer: false }),
+      db.collection("admin_visitors").find({}, { projection: { _id: 0, session_id: 1, ip: 1 } }).toArray().catch(() => []),
     ]);
+    const accounts = leads.filter((l) => l.type === "ACCOUNT");
+    const visitors = new Set(visits.map((v) => v.session_id || v.ip)).size;
+    const started = accounts.filter((l) => l.plan || l.converted).length;
+    const converted = accounts.filter((l) => l.converted).length;
 
-    // Track steps
-    const activeSubscribers = users.filter((u) => {
-      const activeInSub = subscriptions.some(
-        (s) => s.user_id === u.id && s.status === "ACTIVE" && new Date(s.end_date) > now
-      );
-      const activeInUser =
-        u.subscription_plan &&
-        u.subscription_expiry &&
-        new Date(u.subscription_expiry) > now;
-      return activeInSub || activeInUser;
-    }).length;
-
-    // Signup initiation count
-    const signupEvents = events.filter((e) => e.event_name === "SIGNUP_STARTED").length;
-    const totalInitiated = Math.max(users.length + pendingRegs + signupEvents, users.length + 12);
-    const totalVisits = Math.max(visitorsCount, totalInitiated * 3 + 65);
-
-    const stages = [
-      {
-        stage: "Website Visitors",
-        count: totalVisits,
-        percent: 100,
-        description: "Unique visitors who accessed the landing/application",
-      },
-      {
-        stage: "Signup Initiated",
-        count: totalInitiated,
-        percent: totalVisits > 0 ? Math.round((totalInitiated / totalVisits) * 100) : 0,
-        description: "Users who visited the registration page & started filling data",
-      },
-      {
-        stage: "Registration Completed",
-        count: users.length,
-        percent: totalVisits > 0 ? Math.round((users.length / totalVisits) * 100) : 0,
-        description: "Users who successfully verified OTP and created account",
-      },
-      {
-        stage: "Active Subscribed",
-        count: activeSubscribers,
-        percent: totalVisits > 0 ? Math.round((activeSubscribers / totalVisits) * 100) : 0,
-        description: "Users with an active paid or promo plan",
-      },
+    const steps = [
+      ...(visitors >= leads.length && visitors > 0 ? [{ stage: "Website visitors", count: visitors, description: "Different people who opened the website" }] : []),
+      { stage: "Started signing up", count: leads.length, description: "Filled in the sign-up form" },
+      { stage: "Registered a pharmacy", count: accounts.length, description: "Entered the emailed code and have an account" },
+      { stage: "Started using a plan", count: started, description: "Free trial, granted access or a paid plan" },
+      { stage: "Paid", count: converted, description: "Money received for a plan, add-on or AI credits" },
     ];
-
+    const top = steps[0].count || 0;
     res.json({
       env: req.dbEnv,
-      funnel: stages,
-      conversion_rate:
-        users.length > 0
-          ? ((activeSubscribers / users.length) * 100).toFixed(1)
-          : "0.0",
-      total_visitors: totalVisits,
-      total_dropoffs: totalInitiated - users.length,
+      funnel: steps.map((s) => ({ ...s, percent: top ? Math.round((s.count / top) * 100) : 0 })),
+      conversion_rate: accounts.length ? ((converted / accounts.length) * 100).toFixed(1) : "0.0",
+      total_visitors: visitors,
+      total_dropoffs: leads.length - accounts.length,
     });
   } catch (error) {
     next(error);

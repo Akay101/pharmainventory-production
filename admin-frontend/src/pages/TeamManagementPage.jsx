@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import React, { useState, useEffect, useCallback } from "react";
 import { AdminAPI } from "../api";
 import { useAuth } from "../context/AuthContext";
@@ -153,7 +154,7 @@ export default function TeamManagementPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <DataTable className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
                   <th className="py-3.5 px-4">Member Name</th>
@@ -274,7 +275,7 @@ export default function TeamManagementPage() {
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </div>

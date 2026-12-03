@@ -1,3 +1,4 @@
+import { useNavigate, useParams } from "react-router-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Database, Loader2, Pencil, Plus, RefreshCw, Search, Store, X } from "lucide-react";
 import { toast } from "sonner";
@@ -580,7 +581,9 @@ function QueueTab({ activeEnv, onPending }) {
 }
 
 export default function GlobalDataPage({ activeEnv }) {
-  const [tab, setTab] = useState("queue");
+  const { tab: wanted } = useParams();
+  const navigate = useNavigate();
+  const tab = KINDS[wanted] ? wanted : "queue";
   const [pending, setPending] = useState(null);
   const tabs = [["queue", `Review queue${pending ? ` (${pending})` : ""}`], ...Object.entries(KINDS).map(([id, k]) => [id, k.label])];
   return (
@@ -598,7 +601,7 @@ export default function GlobalDataPage({ activeEnv }) {
         {tabs.map(([id, label]) => (
           <button
             key={id}
-            onClick={() => setTab(id)}
+            onClick={() => navigate(`/global-data/${id}`)}
             className={`px-3 h-9 rounded-xl text-xs font-bold whitespace-nowrap ${tab === id ? "bg-brand-500 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
           >
             {label}

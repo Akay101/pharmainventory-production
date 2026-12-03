@@ -76,6 +76,7 @@ app.use("/api/dashboard", requireAdminAuth, dashboardRoutes);
 app.use("/api/pharmacies", requireAdminAuth, pharmaciesRoutes);
 app.use("/api/users", requireAdminAuth, usersRoutes);
 app.use("/api/leads", requireAdminAuth, leadsRoutes);
+app.use("/api/crm", requireAdminAuth, require("./routes/crm"));
 app.use("/api/promos", requireAdminAuth, promosRoutes);
 app.use("/api/pricing", requireAdminAuth, require("./routes/pricing"));
 app.use("/api/subscriptions", requireAdminAuth, require("./routes/subscriptions"));
