@@ -17,7 +17,7 @@ export default function Header({ onToggleMobileMenu }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   // Typing narrows the list you are on; anywhere else, Enter looks in the CRM
-  const searchesHere = ["/pharmacies", "/users", "/promos", "/crm/leads"].some((p) => pathname === p);
+  const searchesHere = ["/pharmacies", "/users", "/promos", "/crm/leads"].some((p) => pathname.replace(/\/+$/, "") === p);
   const { user, sessionRemainingText, logout } = useAuth();
   const currentStatus = envStatus?.[activeEnv] || {};
 
