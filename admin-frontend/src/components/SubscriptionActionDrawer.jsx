@@ -10,7 +10,7 @@ export const STATUS_STYLE = {
   EXPIRED: "bg-rose-50 text-rose-700 border-rose-200",
   NONE: "bg-slate-100 text-slate-500 border-slate-200",
 };
-export const STATUS_LABEL = { TRIAL: "On trial", ACTIVE: "Paid / active", EXPIRED: "Expired", NONE: "No plan" };
+export const STATUS_LABEL = { TRIAL: "On trial", ACTIVE: "Active plan", EXPIRED: "Expired", NONE: "No plan" };
 
 export const fmtDate = (d) =>
   d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";

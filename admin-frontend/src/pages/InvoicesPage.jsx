@@ -1,5 +1,6 @@
 // Every GST invoice DavaDesk has issued in this environment: search, view the
 // PDF the customer got, and resend it.
+import DataTable from "../components/DataTable";
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, FileText, Loader2, Mail, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -63,23 +64,23 @@ export default function InvoicesPage({ activeEnv }) {
           )}
         </div>
         <form
-          className="flex items-center gap-2"
+          className="flex w-full items-center gap-2 sm:w-auto"
           onSubmit={(e) => {
             e.preventDefault();
             setPage(1);
             setQuery(search.trim());
           }}
         >
-          <div className="relative">
+          <div className="relative min-w-0 flex-1 sm:flex-none">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice no, buyer, GSTIN, order" className="pl-8 pr-3 py-2 text-sm border border-slate-300 rounded-xl w-72 focus:border-brand-500 focus:outline-none" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice no, buyer, GSTIN, order" className="pl-8 pr-3 py-2 text-sm border border-slate-300 rounded-xl w-full sm:w-72 focus:border-brand-500 focus:outline-none" />
           </div>
           <button className="px-3 py-2 text-xs font-extrabold text-white bg-brand-500 rounded-xl">Search</button>
         </form>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
+        <DataTable className="w-full text-left text-xs border-collapse">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200">
             <tr>
               <th className="py-3 px-4">Invoice</th>
@@ -160,7 +161,7 @@ export default function InvoicesPage({ activeEnv }) {
               ))
             )}
           </tbody>
-        </table>
+        </DataTable>
       </div>
       {data && data.pages > 1 && (
         <div className="flex justify-center gap-2">

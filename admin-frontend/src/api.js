@@ -283,8 +283,31 @@ export const AdminAPI = {
   resolveBroadcastAudience: (data) => api.post("/broadcasts/audience/resolve", data),
   countBroadcastAudience: (audience) => api.post("/broadcasts/audience/count", { audience }),
 
-  // Leads CRM
-  getLeads: (params) => api.get("/leads", { params }),
+  // CRM (routes/crm.js)
+  crmOverview: () => api.get("/crm/overview", { timeout: 30000 }),
+  crmLeads: (week) => api.get("/crm/leads", { params: { week }, timeout: 30000 }),
+  crmLead: (id) => api.get(`/crm/leads/${encodeURIComponent(id)}`, { timeout: 30000 }),
+  crmOpenContacts: () => api.get("/crm/contacts/open"),
+  crmStartContact: (id, data) => api.post(`/crm/leads/${encodeURIComponent(id)}/contacts`, data),
+  crmFinishContact: (cid, data) => api.post(`/crm/contacts/${cid}/finish`, data),
+  crmRemoveContact: (cid) => api.delete(`/crm/contacts/${cid}`),
+  crmSetStage: (id, data) => api.put(`/crm/leads/${encodeURIComponent(id)}/stage`, data),
+  crmAssign: (id, admin_id) => api.put(`/crm/leads/${encodeURIComponent(id)}/assign`, { admin_id }),
+  crmFollowUp: (id, at) => api.put(`/crm/leads/${encodeURIComponent(id)}/follow-up`, { at }),
+  crmAddNote: (id, text) => api.post(`/crm/leads/${encodeURIComponent(id)}/notes`, { text }),
+  crmRemoveNote: (id, nid) => api.delete(`/crm/leads/${encodeURIComponent(id)}/notes/${nid}`),
+  crmWhatsApp: (id, data) => api.post(`/crm/leads/${encodeURIComponent(id)}/whatsapp`, data),
+  crmConvert: (id, data) => api.post(`/crm/leads/${encodeURIComponent(id)}/convert`, data),
+  crmUndoConvert: (id) => api.delete(`/crm/leads/${encodeURIComponent(id)}/convert`),
+  crmPayments: () => api.get("/crm/payments", { timeout: 30000 }),
+  crmCountSale: (orderId, data) => api.put(`/crm/payments/${encodeURIComponent(orderId)}/sale`, data),
+  crmActivity: (params) => api.get("/crm/activity", { params }),
+  crmSettings: () => api.get("/crm/settings"),
+  crmSaveSettings: (data) => api.put("/crm/settings", data),
+  crmAddStage: (data) => api.post("/crm/settings/stages", data),
+  crmUpdateStage: (id, data) => api.put(`/crm/settings/stages/${id}`, data),
+
+  // 50-50 registrations: contact state and notes
   markConnected: (leadId) => api.patch(`/leads/${leadId}/connect`),
   updateLeadStatus: (leadId, data) =>
     api.patch(`/leads/${leadId}/status`, data),

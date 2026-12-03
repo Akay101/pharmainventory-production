@@ -1,5 +1,9 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+
+// Drawers open over each other: the page scrolls again when the last one closes,
+// and Escape closes only the one on top
+const stack = [];
 
 export default function BottomDrawer({
   isOpen,
@@ -8,20 +12,25 @@ export default function BottomDrawer({
   subtitle,
   children,
   maxWidth = "max-w-2xl",
+  footer = null,
 }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && isOpen) onClose();
+    if (!isOpen) return undefined;
+    const me = {};
+    stack.push(me);
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && stack[stack.length - 1] === me) closeRef.current?.();
     };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    }
+    window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = "unset";
-      window.removeEventListener("keydown", handleKeyDown);
+      stack.splice(stack.indexOf(me), 1);
+      if (!stack.length) document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKey);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -35,7 +44,7 @@ export default function BottomDrawer({
 
       {/* Sheet Container: Bottom-up on mobile, Centered Modal on Desktop */}
       <div
-        className={`relative z-10 w-full ${maxWidth} bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/80 max-h-[92vh] sm:max-h-[85vh] flex flex-col overflow-hidden animate-slide-up sm:animate-fade-in sm:my-8`}
+        className={`relative z-10 w-full ${maxWidth} bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/80 max-h-[92vh] max-h-[92dvh] sm:max-h-[85vh] flex flex-col overflow-hidden animate-slide-up sm:animate-fade-in sm:my-8`}
       >
         {/* Mobile Drag Handle */}
         <div className="flex sm:hidden justify-center pt-3 pb-1 cursor-grab">
@@ -44,9 +53,9 @@ export default function BottomDrawer({
 
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-          <div>
-            <h3 className="text-lg font-bold text-slate-900 tracking-tight">{title}</h3>
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+          <div className="min-w-0">
+            <h3 className="truncate text-lg font-bold text-slate-900 tracking-tight">{title}</h3>
+            {subtitle && <p className="truncate text-xs text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
@@ -58,9 +67,10 @@ export default function BottomDrawer({
         </div>
 
         {/* Content Area */}
-        <div className="p-5 overflow-y-auto flex-1 bottom-nav-safe">
+        <div className="modal-body overflow-y-auto overscroll-contain flex-1">
           {children}
         </div>
+        {footer && <div className="border-t border-slate-100 px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">{footer}</div>}
       </div>
     </div>
   );

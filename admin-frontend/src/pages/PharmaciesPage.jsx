@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import React, { useState } from "react";
 import {
   Building2,
@@ -104,7 +105,7 @@ export default function PharmaciesPage({
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <DataTable className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4 min-w-[240px]">Pharmacy Store</th>
@@ -193,7 +194,7 @@ export default function PharmaciesPage({
                 ))
               )}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </div>
     </div>

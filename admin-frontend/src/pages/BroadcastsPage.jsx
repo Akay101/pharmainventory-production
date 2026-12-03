@@ -1,3 +1,5 @@
+import DataTable from "../components/DataTable";
+import { useNavigate, useParams } from "react-router-dom";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlignCenter,
@@ -1018,7 +1020,7 @@ function DetailDrawer({ id, onClose, onEdit, onChanged }) {
               <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">No one has seen it yet.</p>
             ) : (
               <div className="overflow-hidden rounded-xl border border-slate-200">
-                <table className="w-full text-xs">
+                <DataTable className="w-full text-xs">
                   <thead className="bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-3 py-2">User</th>
@@ -1044,7 +1046,7 @@ function DetailDrawer({ id, onClose, onEdit, onChanged }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             )}
           </div>
@@ -1092,7 +1094,9 @@ export default function BroadcastsPage({ activeEnv }) {
   const [q, setQ] = useState("");
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState(null); // { initial, existing }
-  const [openId, setOpenId] = useState(null);
+  const { broadcastId: openId } = useParams();
+  const navigate = useNavigate();
+  const setOpenId = (id) => navigate(id ? `/broadcasts/${id}` : "/broadcasts");
 
   const load = useCallback(() => {
     setLoading(true);

@@ -17,7 +17,113 @@
 }
 
 .bottom-nav-safe {
-  padding-bottom: env(safe-area-inset-bottom, 8px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Room under the last thing in a modal, on top of the phone's home bar */
+.modal-body {
+  padding: 1.25rem 1.25rem calc(1.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Dropdowns: our own arrow, with room between it and the border */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+}
+
+/* Tables become cards on phones: one card per row, two fields a line */
+@media (max-width: 767px) {
+  .dd-table {
+    display: block;
+    min-width: 0 !important;
+    width: 100%;
+    padding: 0.625rem;
+    background: #f8fafc;
+  }
+  .dd-table thead {
+    display: none;
+  }
+  .dd-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    border: 0;
+  }
+  .dd-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    padding: 0.875rem;
+    background: #fff;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  }
+  .dd-table td {
+    display: block;
+    min-width: 0 !important;
+    max-width: none;
+    padding: 0 !important;
+    border: 0;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .dd-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    text-align: left;
+    color: #94a3b8;
+  }
+  .dd-table td:first-child,
+  .dd-table td:last-child,
+  .dd-table td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .dd-table td:first-child::before,
+  .dd-table td:last-child::before,
+  .dd-table td[data-label=""]::before {
+    display: none;
+  }
+  .dd-table td:last-child:not(:first-child) {
+    padding-top: 0.75rem !important;
+    border-top: 1px solid #f1f5f9;
+  }
+  .dd-table td .justify-end {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .dd-table td .items-end {
+    align-items: flex-start;
+  }
+  .dd-table td .text-right {
+    text-align: left;
+  }
+  /* Easier to hit with a thumb */
+  .dd-table td:last-child button,
+  .dd-table td:last-child a {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+    justify-content: center;
+  }
+  /* Filter rows scroll sideways instead of squeezing */
+  .no-squeeze {
+    overflow-x: auto;
+    max-width: 100%;
+    flex-wrap: nowrap;
+  }
+  .no-squeeze > * {
+    flex-shrink: 0;
+  }
 }
 
 /* Animation keyframes for mobile bottom-up modal */
@@ -98,4 +204,11 @@
 
 .status-pill-connected {
   @apply bg-indigo-50 text-indigo-700 border-indigo-200;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import DataTable from "../components/DataTable";
+import { useNavigate, useParams } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronRight, Download, FileSpreadsheet, FileText, Loader2, PackagePlus, RefreshCw, Search, Sparkles, Trash2, Undo2, Upload, X,
 } from "lucide-react";
@@ -245,7 +247,7 @@ function Mapping({ view, onSave, busy }) {
         </p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm min-w-[560px]">
+        <DataTable className="w-full text-sm min-w-[560px]">
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
               <th className="py-2 pr-3">DavaDesk field</th>
@@ -291,7 +293,7 @@ function Mapping({ view, onSave, busy }) {
               );
             })}
           </tbody>
-        </table>
+        </DataTable>
       </div>
       <div className="flex justify-end">
         <button className={btnPrimary} onClick={() => onSave(mapping)} disabled={busy}>
@@ -1128,7 +1130,7 @@ function History({ pharmacyId, onOpen, refreshKey }) {
       <p className="text-sm font-bold text-slate-800">Import history{pharmacyId ? "" : " (all pharmacies)"}</p>
       {jobs === null ? <p className="text-xs text-slate-500">Loading…</p> : !jobs.length ? <p className="text-xs text-slate-500">No imports yet. Suggested order: suppliers, customers, current stock with batches, then purchase history.</p> : (
         <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[760px]">
+          <DataTable className="w-full text-xs min-w-[760px]">
             <thead className="text-left text-[11px] uppercase tracking-wide text-slate-500">
               <tr><th className="py-2 pr-3">When</th><th className="py-2 pr-3">Pharmacy</th><th className="py-2 pr-3">What</th><th className="py-2 pr-3">File</th><th className="py-2 pr-3">Added</th><th className="py-2 pr-3">AI cost</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">By</th><th className="py-2" /></tr>
             </thead>
@@ -1158,7 +1160,7 @@ function History({ pharmacyId, onOpen, refreshKey }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
       <UndoDialog open={!!undo} pid={undo?.pharmacy_id} job={undo} onClose={() => setUndo(null)} onDone={() => { setUndo(null); load(); }} />
@@ -1169,15 +1171,25 @@ function History({ pharmacyId, onOpen, refreshKey }) {
 // ---- Page ---------------------------------------------------------------------------------------
 
 export default function DataImportPage({ activeEnv }) {
-  const [pharmacy, setPharmacy] = useState(null);
+  // /imports/:pharmacyId/:jobId
+  const { pharmacyId, jobId } = useParams();
+  const navigate = useNavigate();
+  const [names, setNames] = useState({});
   const [meta, setMeta] = useState(null);
-  const [jobId, setJobId] = useState(null);
   const [refresh, setRefresh] = useState(0);
+  const pharmacy = useMemo(() => (pharmacyId ? { id: pharmacyId, name: names[pharmacyId] || "Loading…" } : null), [pharmacyId, names]);
+  const pick = (p, job) => {
+    if (p) setNames((n) => ({ ...n, [p.id]: p.name }));
+    navigate(!p ? "/imports" : job ? `/imports/${p.id}/${job}` : `/imports/${p.id}`);
+  };
 
+  // Opened by its link: the name isn't known yet
   useEffect(() => {
-    setPharmacy(null);
-    setJobId(null);
-  }, [activeEnv]);
+    if (!pharmacyId || names[pharmacyId]) return;
+    AdminAPI.getPharmacy(pharmacyId)
+      .then((r) => setNames((n) => ({ ...n, [pharmacyId]: (r.data.pharmacy || r.data).name || pharmacyId })))
+      .catch(() => setNames((n) => ({ ...n, [pharmacyId]: pharmacyId })));
+  }, [pharmacyId, names]);
 
   useEffect(() => {
     if (pharmacy && !meta) AdminAPI.importsMeta(pharmacy.id).then((r) => setMeta(r.data)).catch((e) => toast.error(apiError(e, "Imports aren't available")));
@@ -1197,26 +1209,26 @@ export default function DataImportPage({ activeEnv }) {
         {pharmacy && (
           <div className={`${card} px-3 py-2 flex items-center gap-3`}>
             <span className="text-sm"><span className="text-slate-500">Pharmacy:</span> <b>{pharmacy.name}</b></span>
-            <button className="text-slate-400 hover:text-slate-700" title="Choose another pharmacy" onClick={() => { setPharmacy(null); setJobId(null); }}><X className="w-4 h-4" /></button>
+            <button className="text-slate-400 hover:text-slate-700" title="Choose another pharmacy" onClick={() => pick(null)}><X className="w-4 h-4" /></button>
           </div>
         )}
       </div>
 
-      {!pharmacy && <PharmacyPicker onPick={setPharmacy} />}
+      {!pharmacy && <PharmacyPicker onPick={(p) => pick(p)} />}
 
       {pharmacy && jobId && (
-        <ImportBoundary key={jobId} onBack={() => { setJobId(null); bump(); }}>
-          <ImportView pid={pharmacy.id} pharmacyName={pharmacy.name} jobId={jobId} onBack={() => { setJobId(null); bump(); }} onChanged={bump} />
+        <ImportBoundary key={jobId} onBack={() => { pick(pharmacy); bump(); }}>
+          <ImportView pid={pharmacy.id} pharmacyName={pharmacy.name} jobId={jobId} onBack={() => { pick(pharmacy); bump(); }} onChanged={bump} />
         </ImportBoundary>
       )}
 
-      {pharmacy && !jobId && <NewImport pharmacy={pharmacy} meta={meta} onCreated={(id) => { setJobId(id); bump(); }} />}
+      {pharmacy && !jobId && <NewImport pharmacy={pharmacy} meta={meta} onCreated={(id) => { pick(pharmacy, id); bump(); }} />}
 
       {!jobId && (
         <History
           pharmacyId={pharmacy?.id}
           refreshKey={refresh}
-          onOpen={(j) => { setPharmacy({ id: j.pharmacy_id, name: j.pharmacy_name || j.pharmacy_id }); setJobId(j.id); }}
+          onOpen={(j) => pick({ id: j.pharmacy_id, name: j.pharmacy_name || j.pharmacy_id }, j.id)}
         />
       )}
     </div>

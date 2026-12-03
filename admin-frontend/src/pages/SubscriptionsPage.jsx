@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import DataTable from "../components/DataTable";
+import { useNavigate, useParams } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, CalendarPlus, Gift, Loader2, Search, ShieldOff, Receipt, History, ArrowUpDown, Sparkles, CalendarCog, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { AdminAPI, apiError } from "../api";
@@ -11,12 +13,13 @@ const inr = (paise) => `₹${((paise || 0) / 100).toLocaleString("en-IN", { maxi
 
 function HistoryDrawer({ row, onClose }) {
   const [detail, setDetail] = useState(null);
+  const id = row?.pharmacy_id;
   const reload = useCallback(() => {
-    if (!row) return;
-    AdminAPI.getSubscription(row.pharmacy_id)
+    if (!id) return;
+    AdminAPI.getSubscription(id)
       .then((r) => setDetail(r.data))
       .catch((err) => toast.error(apiError(err, "Couldn't load history")));
-  }, [row]);
+  }, [id]);
   useEffect(() => {
     setDetail(null);
     reload();
@@ -94,8 +97,17 @@ export default function SubscriptionsPage({ activeEnv }) {
   const [earlyOnly, setEarlyOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [action, setAction] = useState(null); // { type, row }
-  const [historyRow, setHistoryRow] = useState(null);
-  const [accessRow, setAccessRow] = useState(null);
+  // /subscriptions/:pharmacyId is its history, /subscriptions/:pharmacyId/access its feature access
+  const { pharmacyId, panel } = useParams();
+  const navigate = useNavigate();
+  const openRow = useMemo(
+    () => (pharmacyId ? { pharmacy_id: pharmacyId, pharmacy_name: data?.pharmacies?.find((r) => r.pharmacy_id === pharmacyId)?.pharmacy_name || "" } : null),
+    [pharmacyId, data]
+  );
+  const historyRow = panel === "access" ? null : openRow;
+  const accessRow = panel === "access" ? openRow : null;
+  const setHistoryRow = (r) => navigate(r ? `/subscriptions/${r.pharmacy_id}` : "/subscriptions");
+  const setAccessRow = (r) => navigate(r ? `/subscriptions/${r.pharmacy_id}/access` : "/subscriptions");
 
   const load = useCallback(async () => {
     try {
@@ -173,7 +185,7 @@ export default function SubscriptionsPage({ activeEnv }) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <DataTable className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4 min-w-[180px]">Pharmacy</th>
@@ -302,7 +314,7 @@ export default function SubscriptionsPage({ activeEnv }) {
                 })
               )}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </div>
 

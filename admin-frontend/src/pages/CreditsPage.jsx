@@ -1,3 +1,5 @@
+import DataTable from "../components/DataTable";
+import { useNavigate, useParams } from "react-router-dom";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Coins, Loader2, Save, Search, Plus, Minus, CalendarClock, History, Trash2, TrendingUp, Cpu, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -106,7 +108,7 @@ function Summary({ days, setDays, activeEnv }) {
           </div>
           {s.by_task.length > 0 && (
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-xs">
+              <DataTable className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                   <tr>
                     <th className="text-left p-2">Task</th>
@@ -134,7 +136,7 @@ function Summary({ days, setDays, activeEnv }) {
                       </tr>
                     ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           )}
         </div>
@@ -348,7 +350,7 @@ function Settings({ canEdit, activeEnv }) {
             )}
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-xs min-w-[640px]">
+            <DataTable className="w-full text-xs min-w-[640px]">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                 <tr>
                   <th className="text-left p-2">Id</th>
@@ -381,7 +383,7 @@ function Settings({ canEdit, activeEnv }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         </div>
 
@@ -395,7 +397,7 @@ function Settings({ canEdit, activeEnv }) {
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" /> Keep these in line with Google and Groq pricing. A row's "from" date is when it starts (Gemini prices double on 2027-01-01).
               </p>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-xs min-w-[620px]">
+                <DataTable className="w-full text-xs min-w-[620px]">
                   <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                     <tr>
                       <th className="text-left p-2">Model</th>
@@ -419,7 +421,7 @@ function Settings({ canEdit, activeEnv }) {
                       ))
                     )}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             </div>
           )}
@@ -477,13 +479,14 @@ function AdjustDrawer({ row, kind, onClose, onDone }) {
 
 function LedgerDrawer({ row, onClose }) {
   const [d, setD] = useState(null);
+  const id = row?.pharmacy_id;
   useEffect(() => {
-    if (!row) return;
+    if (!id) return;
     setD(null);
-    AdminAPI.getCreditWallet(row.pharmacy_id)
+    AdminAPI.getCreditWallet(id)
       .then((r) => setD(r.data))
       .catch((err) => toast.error(apiError(err, "Couldn't load history")));
-  }, [row]);
+  }, [id]);
   if (!row) return null;
   return (
     <BottomDrawer isOpen onClose={onClose} title="Credit history" subtitle={row.pharmacy_name} maxWidth="max-w-2xl">
@@ -544,6 +547,8 @@ export default function CreditsPage({ activeEnv }) {
   const [rows, setRows] = useState(null);
   const [search, setSearch] = useState("");
   const [drawer, setDrawer] = useState(null); // { kind, row }
+  const { pharmacyId } = useParams(); // the wallet whose history is open
+  const navigate = useNavigate();
 
   const load = useCallback(() => {
     AdminAPI.getCreditWallets({ days, search: search || undefined })
@@ -584,7 +589,7 @@ export default function CreditsPage({ activeEnv }) {
           </div>
         ) : (
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-xs min-w-[960px]">
+            <DataTable className="w-full text-xs min-w-[960px]">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                 <tr>
                   <th className="text-left p-2">Pharmacy</th>
@@ -637,7 +642,7 @@ export default function CreditsPage({ activeEnv }) {
                     <td className="p-2 text-right">{r.free_used_today}</td>
                     <td className="p-2">
                       <div className="flex justify-end gap-1">
-                        <button type="button" title="History" onClick={() => setDrawer({ kind: "ledger", row: r })} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                        <button type="button" title="History" onClick={() => navigate(`/credits/${r.pharmacy_id}`)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
                           <History className="w-4 h-4" />
                         </button>
                         {canEdit && (
@@ -658,13 +663,13 @@ export default function CreditsPage({ activeEnv }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </Card>
 
-      {drawer?.kind === "ledger" && <LedgerDrawer row={drawer.row} onClose={() => setDrawer(null)} />}
-      {drawer && drawer.kind !== "ledger" && <AdjustDrawer row={drawer.row} kind={drawer.kind} onClose={() => setDrawer(null)} onDone={load} />}
+      {pharmacyId && <LedgerDrawer row={{ pharmacy_id: pharmacyId, pharmacy_name: rows?.find((r) => r.pharmacy_id === pharmacyId)?.pharmacy_name || "" }} onClose={() => navigate("/credits")} />}
+      {drawer && <AdjustDrawer row={drawer.row} kind={drawer.kind} onClose={() => setDrawer(null)} onDone={load} />}
     </div>
   );
 }

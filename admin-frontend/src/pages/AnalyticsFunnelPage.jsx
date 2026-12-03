@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { tidyAmounts } from "../text";
 import { AdminAPI } from "../api";
 import {
   BarChart3,
@@ -40,23 +41,23 @@ export default function AnalyticsFunnelPage({ funnelData, metrics }) {
               <BarChart3 className="w-4 h-4" />
             </div>
             <h2 className="text-xl font-black text-slate-900 tracking-tight">
-              Traffic & Signup Conversion Funnel
+              Sign-up to payment
             </h2>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            End-to-end conversion analytics from visitor arrival to registration completion and paid subscription.
+            How many people reach each step. Every number is counted from the database, one per pharmacy account.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <div className="px-3.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-800">
-            {conversionRate}% Paid Conversion Rate
+            {conversionRate}% of pharmacies paid
           </div>
         </div>
       </div>
 
       {/* Visual Conversion Funnel Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {stages.map((stage, idx) => {
           const colors = [
             { bg: "bg-blue-50/70 border-blue-200", bar: "bg-blue-500", text: "text-blue-900" },
@@ -91,7 +92,7 @@ export default function AnalyticsFunnelPage({ funnelData, metrics }) {
               <div className="w-full h-1.5 bg-white/80 rounded-full overflow-hidden mt-4">
                 <div
                   className={`h-full ${c.bar} rounded-full transition-all duration-500`}
-                  style={{ width: `${Math.max(stage.percent, 8)}%` }}
+                  style={{ width: `${stage.percent}%` }}
                 />
               </div>
             </div>
@@ -113,23 +114,23 @@ export default function AnalyticsFunnelPage({ funnelData, metrics }) {
 
           <div className="space-y-2 pt-2 text-xs">
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600">Pending OTP Drop-offs:</span>
+              <span className="text-slate-600">Didn't finish signing up:</span>
               <span className="font-extrabold text-slate-900">
                 {metrics?.metrics?.pending_registrations || 0}
               </span>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600">Unpaid / Expired Leads:</span>
+              <span className="text-slate-600">Leads not converted:</span>
               <span className="font-extrabold text-rose-600">
                 {metrics?.metrics?.total_leads || 0}
               </span>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span className="text-slate-600">Active Paid Customers:</span>
+              <span className="text-slate-600">Paid customers:</span>
               <span className="font-extrabold text-emerald-600">
-                {metrics?.metrics?.active_subscribers || 0}
+                {metrics?.metrics?.paid_customers || 0}
               </span>
             </div>
           </div>
@@ -140,10 +141,9 @@ export default function AnalyticsFunnelPage({ funnelData, metrics }) {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-1.5">
               <Activity className="w-4 h-4 text-brand-500" />
-              Live Platform Operations Feed ({activities.length})
+              Latest activity in pharmacies ({activities.length})
             </h3>
-            <span className="text-[10px] text-slate-400">Streamed from database</span>
-          </div>
+            </div>
 
           <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
             {loadingActivities ? (
@@ -165,7 +165,7 @@ export default function AnalyticsFunnelPage({ funnelData, metrics }) {
                     <div className="truncate">
                       <span className="font-bold text-slate-800">{act.user_name || "User"}</span>{" "}
                       <span className="text-slate-500">[{act.module || "ACTION"}]</span>{" "}
-                      <span className="text-slate-700">{act.description || "Performed action"}</span>
+                      <span className="text-slate-700">{tidyAmounts(act.description || "Performed action")}</span>
                     </div>
                   </div>
 

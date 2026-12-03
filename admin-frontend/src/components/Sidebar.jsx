@@ -21,55 +21,48 @@ import {
   Upload,
   FileText,
 } from "lucide-react";
+import { NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useAdmin } from "../layout/AdminContext";
 
-export default function Sidebar({
-  activeTab,
-  onTabChange,
-  leadCount = 0,
-  promoCount = 0,
-  supportCount = 0,
-  offerCount = 0,
-  activeEnv,
-  envStatus,
-  isOpen,
-  onCloseMobile,
-}) {
+export default function Sidebar({ isOpen, onCloseMobile }) {
+  const { env: activeEnv, envStatus, badges } = useAdmin();
+  const { calls: callsLeft, promos: promoCount, support: supportCount, offer: offerCount } = badges;
   const { user, sessionRemainingText, logout } = useAuth();
 
   const navItems = [
     {
-      id: "dashboard",
+      to: "/dashboard",
       label: "Dashboard",
       icon: LayoutDashboard,
       section: "MONITORING",
     },
     {
-      id: "pharmacies",
+      to: "/pharmacies",
       label: "Pharmacies",
       icon: Building2,
       section: "MONITORING",
     },
     {
-      id: "users",
+      to: "/users",
       label: "All Users",
       icon: Users,
       section: "MONITORING",
     },
     {
-      id: "globaldata",
+      to: "/global-data",
       label: "Global Data",
       icon: Database,
       section: "MONITORING",
     },
     {
-      id: "imports",
+      to: "/imports",
       label: "Data Import",
       icon: Upload,
       section: "MONITORING",
     },
     {
-      id: "support",
+      to: "/support",
       label: "Support Queries",
       icon: LifeBuoy,
       badge: supportCount > 0 ? supportCount : null,
@@ -77,15 +70,15 @@ export default function Sidebar({
       section: "MONITORING",
     },
     {
-      id: "leads",
-      label: "Leads CRM",
+      to: "/crm",
+      label: "CRM",
       icon: Flame,
-      badge: leadCount > 0 ? leadCount : null,
-      badgeColor: "bg-rose-500 text-white font-bold",
+      badge: callsLeft > 0 ? `${callsLeft} to call` : null,
+      badgeColor: "bg-rose-100 text-rose-700",
       section: "SALES & CRM",
     },
     {
-      id: "offer5050",
+      to: "/offer-5050",
       label: "50-50 Launch Offer",
       icon: Gift,
       badge: offerCount > 0 ? `${offerCount} to send` : null,
@@ -93,7 +86,7 @@ export default function Sidebar({
       section: "SALES & CRM",
     },
     {
-      id: "promos",
+      to: "/promos",
       label: "Promo Codes",
       icon: Ticket,
       badge: promoCount > 0 ? `${promoCount} active` : null,
@@ -101,43 +94,43 @@ export default function Sidebar({
       section: "MARKETING & OFFERS",
     },
     {
-      id: "subscriptions",
+      to: "/subscriptions",
       label: "Subscriptions",
       icon: CalendarClock,
       section: "SALES & CRM",
     },
     {
-      id: "invoices",
+      to: "/invoices",
       label: "Invoices",
       icon: FileText,
       section: "SALES & CRM",
     },
     {
-      id: "broadcasts",
+      to: "/broadcasts",
       label: "Broadcasts",
       icon: Megaphone,
       section: "MARKETING & OFFERS",
     },
     {
-      id: "pricing",
+      to: "/pricing",
       label: "Pricing & Offers",
       icon: IndianRupee,
       section: "MARKETING & OFFERS",
     },
     {
-      id: "credits",
+      to: "/credits",
       label: "AI Credits",
       icon: Coins,
       section: "SALES & CRM",
     },
     {
-      id: "analytics",
+      to: "/analytics",
       label: "Funnel & Traffic",
       icon: BarChart3,
       section: "ANALYTICS",
     },
     {
-      id: "team",
+      to: "/team",
       label: "Admin Team",
       icon: ShieldCheck,
       section: "ACCESS & SECURITY",
@@ -152,14 +145,14 @@ export default function Sidebar({
       {/* Mobile Backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm lg:hidden animate-fade-in"
+          className="fixed inset-0 z-[45] bg-slate-900/50 backdrop-blur-sm lg:hidden animate-fade-in"
           onClick={onCloseMobile}
         />
       )}
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-white border-r border-slate-200/90 flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 ${
+        className={`fixed top-0 bottom-0 left-0 z-[46] w-72 lg:w-64 bg-white border-r border-slate-200/90 flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 ${
           isOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -189,40 +182,27 @@ export default function Sidebar({
                 </div>
                 {items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = activeTab === item.id;
                   return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        onTabChange(item.id);
-                        if (onCloseMobile) onCloseMobile();
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all group ${
-                        isActive
-                          ? "bg-orange-50 text-orange-600 shadow-xs border border-orange-200/60"
-                          : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
-                      }`}
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      onClick={onCloseMobile}
+                      className={({ isActive }) =>
+                        `w-full flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-xl text-sm font-semibold transition-all border ${
+                          isActive ? "bg-orange-50 text-orange-600 border-orange-200/60" : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                        }`
+                      }
                     >
-                      <div className="flex items-center gap-2.5">
-                        <Icon
-                          className={`w-4 h-4 transition-colors ${
-                            isActive ? "text-orange-500" : "text-slate-400 group-hover:text-slate-600"
-                          }`}
-                        />
-                        <span>{item.label}</span>
-                      </div>
-                      {item.badge ? (
-                        <span
-                          className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${item.badgeColor}`}
-                        >
-                          {item.badge}
-                        </span>
-                      ) : (
-                        isActive && (
-                          <div className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                        )
+                      {({ isActive }) => (
+                        <>
+                          <span className="flex items-center gap-2.5">
+                            <Icon className={`w-4 h-4 ${isActive ? "text-orange-500" : "text-slate-400"}`} />
+                            {item.label}
+                          </span>
+                          {item.badge ? <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${item.badgeColor}`}>{item.badge}</span> : null}
+                        </>
                       )}
-                    </button>
+                    </NavLink>
                   );
                 })}
               </div>

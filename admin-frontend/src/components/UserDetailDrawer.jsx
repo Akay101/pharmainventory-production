@@ -1,3 +1,4 @@
+import { tidyAmounts } from "../text";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -32,6 +33,8 @@ import ResetLinkDrawer from "./ResetLinkDrawer";
 import PharmacyAccessDrawer from "./PharmacyAccessDrawer";
 import { CalendarCog, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+
+// Old activity rows carry float noise (₹383.72543999999994)
 
 const TONE = {
   emerald: "bg-emerald-50 border-emerald-200 text-emerald-800",
@@ -450,7 +453,7 @@ export default function UserDetailDrawer({ userId, onClose, onChanged, onDeleted
                   {usage.recent_activity.map((a, i) => (
                     <li key={i} className="flex items-start justify-between gap-3">
                       <span className="text-slate-700 font-semibold">
-                        {a.description || `${a.action} ${a.module}`}
+                        {tidyAmounts(a.description || `${a.action} ${a.module}`)}
                         {a.user_name ? <span className="text-slate-400"> · {a.user_name}</span> : null}
                       </span>
                       <span className="text-[10px] text-slate-400 shrink-0">{ago(a.created_at)}</span>

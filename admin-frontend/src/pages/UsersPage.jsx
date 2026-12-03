@@ -1,3 +1,4 @@
+import DataTable from "../components/DataTable";
 import React, { useState } from "react";
 import {
   Users,
@@ -20,9 +21,19 @@ import { planLabel } from "../components/SubscriptionActionDrawer";
 // Older API responses only had is_subscribed; newer ones carry status.
 const statusOf = (u) => u.status || (u.is_subscribed ? "SUBSCRIBED" : "LEAD");
 
+// A running plan is "paid" only when money came in; the rest were granted
+const matches = (u, f) =>
+  f === "ALL" ||
+  (f === "PAID" && u.paid) ||
+  (f === "GRANTED" && statusOf(u) === "SUBSCRIBED" && !u.paid) ||
+  (f === "LEAD" && !u.paid && u.is_primary_admin) ||
+  (f === "OFFER_5050" && !!u.offer_5050) ||
+  statusOf(u) === f;
+
 const FILTERS = [
   ["ALL", "All"],
-  ["SUBSCRIBED", "Paid"],
+  ["PAID", "Paid"],
+  ["GRANTED", "Granted free"],
   ["TRIAL", "On trial"],
   ["EXPIRED", "Expired"],
   ["LEAD", "Leads"],
@@ -64,7 +75,7 @@ function SubscriptionCell({ user }) {
         <span className="status-pill status-pill-active">
           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
           {sub?.plan ? planLabel(sub) : user.subscription_plan || "Active"}
-          {sub?.kind && sub.kind !== "PAID" ? " · free" : ""}
+          {user.paid ? "" : " · granted"}
         </span>
         {(sub?.ends_at || user.subscription_expiry) && (
           <div className="text-[10px] text-slate-400 mt-0.5">
@@ -107,11 +118,11 @@ export default function UsersPage({
   users,
   searchQuery,
   onSearchChange,
-  onOpenLeadModal,
+  onOpenLead,
   onOpenPharmacyModal,
   onOpenUser,
 }) {
-  const [filterSub, setFilterSub] = useState("ALL"); // ALL, SUBSCRIBED, TRIAL, EXPIRED, LEAD, INCOMPLETE
+  const [filterSub, setFilterSub] = useState("ALL"); 
   const [filterRole, setFilterRole] = useState("ALL"); // ALL, ADMIN, STAFF
 
   const filtered = users.filter((u) => {
@@ -124,9 +135,7 @@ export default function UsersPage({
         u.pharmacy_name?.toLowerCase().includes(term);
       if (!match) return false;
     }
-    if (filterSub === "LEAD" && u.is_subscribed) return false;
-    if (["SUBSCRIBED", "TRIAL", "EXPIRED", "INCOMPLETE"].includes(filterSub) && statusOf(u) !== filterSub) return false;
-    if (filterSub === "OFFER_5050" && !u.offer_5050) return false;
+    if (!matches(u, filterSub)) return false;
     if (filterRole === "ADMIN" && !u.is_primary_admin) return false;
     if (filterRole === "STAFF" && u.is_primary_admin) return false;
     return true;
@@ -160,7 +169,7 @@ export default function UsersPage({
         {/* Filters */}
         <div className="p-4 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5">
+            <div className="no-squeeze flex items-center bg-white border border-slate-200 rounded-xl p-0.5">
               {FILTERS.map(([f, label]) => (
                 <button
                   key={f}
@@ -174,7 +183,7 @@ export default function UsersPage({
                   {label}
                   {f !== "ALL" && (
                     <span className="ml-1 opacity-60">
-                      {f === "LEAD" ? users.filter((u) => !u.is_subscribed).length : f === "OFFER_5050" ? users.filter((u) => u.offer_5050).length : users.filter((u) => statusOf(u) === f).length}
+                      {users.filter((u) => matches(u, f)).length}
                     </span>
                   )}
                 </button>
@@ -192,7 +201,7 @@ export default function UsersPage({
             </select>
           </div>
 
-          <div className="relative flex-1 max-w-sm">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -206,7 +215,7 @@ export default function UsersPage({
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <DataTable className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4 min-w-[200px]">User Account</th>
@@ -289,26 +298,13 @@ export default function UsersPage({
                     </td>
 
                     <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                      {!user.is_subscribed && statusOf(user) !== "INCOMPLETE" ? (
+                      {!user.is_subscribed ? (
                         <button
-                          onClick={() =>
-                            onOpenLeadModal({
-                              lead_id: user.id,
-                              user_id: user.id,
-                              name: user.name,
-                              email: user.email,
-                              mobile: user.mobile,
-                              pharmacy_name: user.pharmacy_name,
-                              is_connected: false,
-                              crm_status: "NEW",
-                              created_at: user.created_at,
-                              notes: [],
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-brand-500 hover:bg-brand-600 rounded-xl shadow-xs transition-colors"
+                          onClick={() => onOpenLead(user.id)}
+                          className="whitespace-nowrap inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-brand-500 hover:bg-brand-600 rounded-xl shadow-xs transition-colors"
                         >
                           <Phone className="w-3 h-3" />
-                          <span>Connect</span>
+                          <span>Open in CRM</span>
                         </button>
                       ) : (
                         <button
@@ -324,7 +320,7 @@ export default function UsersPage({
                 ))
               )}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </div>
     </div>
