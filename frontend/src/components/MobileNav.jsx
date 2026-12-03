@@ -157,18 +157,20 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
           <SheetDescription className="text-xs">Point your camera; DavaDesk AI reads it for you.</SheetDescription>
           <div className="mt-4 grid gap-3">
             <SheetAction
-              icon={Camera}
+              icon={FileText}
               tone="bg-primary text-primary-foreground"
-              title="Scan medicine for bill"
-              text="Photo of a strip or bottle adds it to a new bill"
-              onClick={() => go("/scan-bill")}
+              title="AI purchase bill scan"
+              text="Photo of your purchase bill, all items are read"
+              onClick={() => go("/scan")}
+              testid="sheet-scan-purchase"
             />
             <SheetAction
-              icon={FileText}
+              icon={Camera}
               tone="bg-brand/10 text-brand-soft"
-              title="Scan purchase invoice"
-              text="Photo of a supplier bill creates the purchase"
-              onClick={() => go("/scan")}
+              title="Scan medicine to sell"
+              text="Photo of a strip or bottle adds it to a new customer bill"
+              onClick={() => go("/scan-bill")}
+              testid="sheet-scan-sale"
             />
           </div>
         </SheetContent>
@@ -294,11 +296,12 @@ export function MobileBottomNav({ items, isActive, onLogout, onOpenActivity, pha
   );
 }
 
-function SheetAction({ icon: Icon, tone, title, text, onClick }) {
+function SheetAction({ icon: Icon, tone, title, text, onClick, testid }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      data-testid={testid}
       className="flex items-center gap-3 rounded-2xl border border-border/60 bg-muted/30 p-3.5 text-left active:scale-[0.99] transition-transform"
     >
       <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${tone}`}>
