@@ -14,7 +14,9 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dd-crm-"));
 const DAY = 864e5;
 
 process.env.JWT_SECRET = "crm-test";
-process.env.NODE_PATH = path.join(root, "node_modules");
+// The release build installs the desktop app and the API, not the admin server:
+// its libraries come from those two
+process.env.NODE_PATH = [path.join(root, "node_modules"), path.join(root, "..", "backend-node", "node_modules")].join(path.delimiter);
 Module._initPaths();
 const { DocDb } = require("../server/docdb");
 const db = new DocDb(path.join(dataDir, "dev.db"), "ab".repeat(32));
