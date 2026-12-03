@@ -523,7 +523,7 @@ export default function DashboardPage() {
             <ShoppingCart className="w-4 h-4 mr-1.5 text-orange-500" /> Add purchase
           </Button>
           <Button variant="outline" hidden={!can("purchases", "create")} onClick={() => window.open("/scan", "_blank")} style={onlineFeatures ? undefined : { display: "none" }} className="h-10 rounded-xl font-bold hidden sm:inline-flex">
-            <ScanLine className="w-4 h-4 mr-1.5 text-orange-500" /> Scan bill
+            <ScanLine className="w-4 h-4 mr-1.5 text-orange-500" /> Scan purchase bill
           </Button>
           <Button
             hidden={!can("billing", "create")}

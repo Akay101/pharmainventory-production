@@ -25,13 +25,42 @@ import { API, useAuth } from "../App";
 import { compressForScan, runQueuedScan, scanErrorMessage } from "../components/scan/scanClient";
 import { AiAmbient, AiMark, ConfidencePill, PhotoTray, Pill, ScanningView, useScanSteps } from "../components/scan/ScanUI";
 
+// The purchase bill comes first and opens by default: it is what most people come
+// to scan, and a bill put under "Single product" is read as one product only
 const MODES = {
-  product: { label: "Product packs", icon: Package, max: 6, hint: "Front, back and the side with batch, expiry and MRP of ONE product." },
-  bill: { label: "Supplier invoice", icon: FileText, max: 10, hint: "One photo per invoice page, flat and well lit. Pages are read in parallel." },
+  bill: {
+    label: "Purchase bill",
+    note: "Reads all items",
+    icon: FileText,
+    max: 10,
+    maxSide: 2200,
+    quality: 0.85,
+    title: "Upload your purchase bill",
+    text: "Add a photo of every page, up to 10. AI reads all the items on your bill.",
+    hint: "Keep each page flat, well lit and fully in the photo.",
+    action: "Read purchase bill",
+  },
+  product: {
+    label: "Single product",
+    note: "Reads 1 product only",
+    icon: Package,
+    max: 6,
+    maxSide: 1600,
+    quality: 0.82,
+    title: "Upload photos of one product",
+    text: "Photograph the strip, box or bottle: front, back and the side with batch, expiry and MRP.",
+    hint: "All photos must be of the same product. Scan the next product after this one.",
+    action: "Read this product",
+  },
 };
 const STEPS = {
-  product: ["Uploading photos", "Reading the pack with AI", "Linking to your catalog"],
-  bill: ["Uploading invoice", "Reading every line with AI", "Linking lines to your catalog"],
+  product: ["Uploading photos", "Reading the product with AI", "Linking to your catalog"],
+  bill: ["Uploading purchase bill", "Reading every item with AI", "Linking items to your catalog"],
+};
+
+const preparePhoto = async (source, mode) => {
+  const file = await compressForScan(source, { maxSide: MODES[mode].maxSide, quality: MODES[mode].quality });
+  return { source, file, preview: URL.createObjectURL(file) };
 };
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
@@ -458,7 +487,7 @@ function SupplierPicker({ value, onChange, detected }) {
                 <p className="text-sm truncate">
                   {o.__new ? (
                     <>
-                      Add "{o.name}" <span className="text-muted-foreground">(from invoice)</span>
+                      Add "{o.name}" <span className="text-muted-foreground">(from the bill)</span>
                     </>
                   ) : (
                     o.name
@@ -488,7 +517,7 @@ function SupplierPicker({ value, onChange, detected }) {
 export default function ScannerPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [mode, setMode] = useState("product");
+  const [mode, setMode] = useState("bill");
   const [photos, setPhotos] = useState([]);
   const [scanning, setScanning] = useState(false);
   const [items, setItems] = useState([]);
@@ -515,8 +544,27 @@ export default function ScannerPage() {
   }, [supplierMargin, items]);
 
   const addPhotos = async (files) => {
-    const compressed = await Promise.all(files.map((f) => compressForScan(f, { maxSide: mode === "bill" ? 2200 : 1600, quality: mode === "bill" ? 0.85 : 0.82 })));
-    setPhotos((p) => [...p, ...compressed.map((file) => ({ file, preview: URL.createObjectURL(file) }))]);
+    const added = await Promise.all(files.map((f) => preparePhoto(f, mode)));
+    setPhotos((p) => [...p, ...added]);
+  };
+
+  // Photos added under the wrong tab come along, made again at that tab's size
+  const [switching, setSwitching] = useState(false);
+  const switchMode = async (next) => {
+    if (next === mode || switching) return;
+    const old = photos;
+    setMode(next);
+    if (!old.length) return;
+    setSwitching(true);
+    try {
+      const moved = await Promise.all(old.slice(0, MODES[next].max).map((p) => preparePhoto(p.source, next)));
+      setPhotos(moved);
+      old.forEach((p) => URL.revokeObjectURL(p.preview));
+    } catch {
+      setPhotos(old.slice(0, MODES[next].max));
+    } finally {
+      setSwitching(false);
+    }
   };
 
   const scan = async () => {
@@ -529,7 +577,7 @@ export default function ScannerPage() {
       const result = job.result || {};
       const newItems = itemsFromResult(mode, result);
       if (!newItems.length) {
-        toast.error(mode === "bill" ? "No product lines found on this invoice" : "Couldn't find a product in these photos");
+        toast.error(mode === "bill" ? "No items found on this bill. Check that the whole page is in the photo." : "Couldn't find a product in these photos");
         return;
       }
       setItems((prev) => [...prev, ...newItems]);
@@ -541,7 +589,7 @@ export default function ScannerPage() {
       }
       photos.forEach((p) => URL.revokeObjectURL(p.preview));
       setPhotos([]);
-      toast.success(mode === "bill" ? `Read ${newItems.length} line${newItems.length > 1 ? "s" : ""}${job.cached ? " (cached)" : ""}` : `Read ${newItems[0].product_name || "product"}`);
+      toast.success(mode === "bill" ? `Read ${newItems.length} item${newItems.length > 1 ? "s" : ""} from the bill${job.cached ? " (cached)" : ""}` : `Read ${newItems[0].product_name || "product"}`);
     } catch (err) {
       const msg = scanErrorMessage(err);
       if (msg) toast.error(msg);
@@ -635,8 +683,8 @@ export default function ScannerPage() {
           </button>
           <AiMark />
           <div className="min-w-0 flex-1">
-            <h1 className="text-base font-bold leading-tight">AI purchase scanner</h1>
-            <p className="text-[11px] text-muted-foreground truncate">Scan packs or a supplier invoice into a purchase</p>
+            <h1 className="text-base font-bold leading-tight">AI purchase bill scan</h1>
+            <p className="text-[11px] text-muted-foreground truncate">Photo of your bill in, purchase ready to check</p>
           </div>
           {items.length > 0 && <Pill tone="violet">{items.length} item{items.length > 1 ? "s" : ""}</Pill>}
         </div>
@@ -648,33 +696,45 @@ export default function ScannerPage() {
             <button
               key={key}
               type="button"
-              disabled={scanning}
-              onClick={() => {
-                setMode(key);
-                photos.forEach((p) => URL.revokeObjectURL(p.preview));
-                setPhotos([]);
-              }}
-              className={`flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition ${
+              disabled={scanning || switching}
+              onClick={() => switchMode(key)}
+              aria-pressed={mode === key}
+              data-testid={`scan-mode-${key}`}
+              className={`flex min-h-[3.25rem] items-center justify-center gap-2 rounded-xl px-2 py-1.5 text-left transition ${
                 mode === key ? "text-primary-foreground shadow bg-primary" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <m.icon className="h-4 w-4" /> {m.label}
+              <m.icon className="h-5 w-5 shrink-0" />
+              <span className="min-w-0">
+                <span className="block text-sm font-bold leading-tight">{m.label}</span>
+                <span className="block text-[11px] font-medium leading-tight">{m.note}</span>
+              </span>
             </button>
           ))}
         </div>
 
         {scanning ? (
-          <ScanningView photo={photos[0]?.preview} steps={STEPS[mode]} active={step} subtitle={`${photos.length} photo${photos.length > 1 ? "s" : ""}`} />
+          <ScanningView photo={photos[0]?.preview} steps={STEPS[mode]} active={step} subtitle={`${photos.length} ${mode === "bill" ? "page" : "photo"}${photos.length > 1 ? "s" : ""}`} />
         ) : (
           <section className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm">
-            <PhotoTray photos={photos} onAdd={addPhotos} onRemove={(i) => setPhotos((p) => p.filter((_, idx) => idx !== i))} max={M.max} hint={M.hint} />
+            <h2 className="text-lg font-bold leading-tight">{M.title}</h2>
+            <p className="mb-3 mt-1 text-sm text-muted-foreground">{M.text}</p>
+            {mode === "product" && (
+              <div className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5" data-testid="scan-single-note">
+                <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">This reads only one product, not a bill.</p>
+                <button type="button" onClick={() => switchMode("bill")} className="mt-1 inline-flex min-h-[2rem] items-center gap-1.5 text-sm font-bold text-orange-600 underline underline-offset-2 dark:text-orange-400">
+                  <FileText className="h-4 w-4" /> Have a bill? Scan the purchase bill
+                </button>
+              </div>
+            )}
+            <PhotoTray cameraLabel={photos.length ? (mode === "bill" ? "Next page" : "Next photo") : "Take photo"} disabled={switching} photos={photos} onAdd={addPhotos} onRemove={(i) => setPhotos((p) => p.filter((_, idx) => idx !== i))} max={M.max} hint={M.hint} />
             <button
               type="button"
-              disabled={!photos.length}
+              disabled={!photos.length || switching}
               onClick={scan}
               className="mt-3 h-12 w-full rounded-xl text-primary-foreground font-semibold flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 active:scale-[0.99] bg-primary"
             >
-              <Sparkles className="h-4 w-4" /> Read {photos.length ? `${photos.length} photo${photos.length > 1 ? "s" : ""} ` : ""}with AI
+              <Sparkles className="h-4 w-4" /> {M.action}{photos.length ? ` (${photos.length} ${mode === "bill" ? "page" : "photo"}${photos.length > 1 ? "s" : ""})` : ""}
             </button>
           </section>
         )}
@@ -703,7 +763,7 @@ export default function ScannerPage() {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 pt-2">
             {[
               ["Batch-aware", "Lines whose batch you already stock are linked to that product automatically."],
-              ["Every detail", "Pack size, free qty, discount, GST and expiry come straight off the invoice."],
+              ["Every detail", "Pack size, free qty, discount, GST and expiry come straight off the bill."],
               ["You confirm", "Nothing is saved until you review and create the purchase."],
             ].map(([t, d]) => (
               <div key={t} className="rounded-2xl border border-border bg-card/60 p-3">
@@ -730,10 +790,10 @@ export default function ScannerPage() {
                 <div className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-border" />
                 <SupplierPicker value={supplier} onChange={setSupplier} detected={detectedSupplier} />
                 <div className="grid grid-cols-2 gap-2">
-                  <Field label="Invoice no">
+                  <Field label="Bill no">
                     <input value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} placeholder="Auto if empty" className={inputCls} />
                   </Field>
-                  <Field label="Invoice date">
+                  <Field label="Bill date">
                     <input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className={inputCls} />
                   </Field>
                 </div>

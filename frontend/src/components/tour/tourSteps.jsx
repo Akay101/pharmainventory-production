@@ -213,7 +213,7 @@ const PHONE = [
     icon: ScanLine,
     targets: ['[data-tour="mtab-scan"]'],
     title: "Scan with your camera",
-    body: "Photograph a supplier bill and AI turns it into a purchase, or scan an item's QR label to bill it.",
+    body: "Photograph your purchase bill and AI turns it into a purchase, or scan an item's QR label to bill it.",
     placement: "top",
   },
   {

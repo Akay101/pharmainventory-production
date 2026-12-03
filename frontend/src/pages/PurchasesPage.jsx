@@ -93,10 +93,12 @@ import {
   PackagePlus,
   QrCode,
   ReceiptText,
+  Camera,
 } from "lucide-react";
 import { toast } from "sonner";
 import PlanBadge from "../components/PlanBadge";
 import Loader, { AiLoader } from "../components/Loader";
+import { AiMark } from "../components/scan/ScanUI";
 import { formatDate, formatExpiry, formatExpiryInput, expiryToIso, openScanner } from "./utils";
 import CustomTooltip from "@/components/ui/CustomTooltip";
 import { formatCombo } from "../lib/shortcuts";
@@ -7439,7 +7441,7 @@ export default function PurchasesPage() {
                 <h1 className="text-2xl font-black tracking-tight text-foreground m-page-title">
                   Purchases
                 </h1>
-                <span data-guide="purchase-count" className="px-2.5 py-0.5 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-600 dark:text-orange-400 font-mono font-bold text-xs">
+                <span data-guide="purchase-count" className="whitespace-nowrap px-2.5 py-0.5 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-600 dark:text-orange-400 font-mono font-bold text-xs">
                   {pagination.total} recorded
                 </span>
                 <span className="hidden md:inline-block text-xs font-semibold text-muted-foreground">
@@ -7448,7 +7450,9 @@ export default function PurchasesPage() {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap max-md:contents">
-                <GuideButton tour="purchases" compact />
+                <span className="max-md:order-4 max-md:flex max-md:[&>span]:w-full">
+                  <GuideButton tour="purchases" className="max-md:h-10 max-md:w-full max-md:justify-center max-md:px-2" />
+                </span>
                 <Button
                   variant="outline"
                   size="sm"
@@ -7464,20 +7468,29 @@ export default function PurchasesPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs font-bold rounded-xl border-orange-500/30 text-orange-600 dark:text-orange-400 hover:border-orange-500/50 max-md:order-3 max-md:h-10 bg-orange-500/5"
+                  className="h-8 text-xs font-bold rounded-xl border-orange-500/30 text-orange-600 dark:text-orange-400 hover:border-orange-500/50 bg-orange-500/5 max-md:order-3 max-md:col-span-3 max-md:h-auto max-md:w-full max-md:justify-start max-md:gap-3 max-md:whitespace-normal max-md:rounded-2xl max-md:border-orange-500/50 max-md:bg-orange-500/10 max-md:p-3 max-md:text-left"
                   onClick={() => openScanner("/scan")}
                   hidden={!purAcc.create}
                   data-testid="scan-products-btn"
                   style={onlineFeatures ? undefined : { display: "none" }}
                 >
-                  <Upload className="w-3.5 h-3.5 mr-1.5" />
-                  Scan
+                  {/* Phones: a full-width card, the quickest way to add a purchase there */}
+                  <AiMark className="h-11 w-11 md:hidden" />
+                  <span className="min-w-0 flex-1 md:hidden">
+                    <span className="block text-[15px] font-black leading-tight text-foreground">AI purchase bill scan</span>
+                    <span className="mt-0.5 block text-xs font-medium leading-snug text-muted-foreground">Take a photo of your bill. Every item fills in by itself.</span>
+                  </span>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground md:hidden">
+                    <Camera className="!h-5 !w-5" />
+                  </span>
+                  <Upload className="w-3.5 h-3.5 mr-1.5 max-md:hidden" />
+                  <span className="max-md:hidden">Scan purchase bill</span>
                 </Button>
 
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs font-bold rounded-xl border-border/70 cursor-pointer max-md:order-3 max-md:h-10 max-md:px-2"
+                  className="h-8 text-xs font-bold rounded-xl border-border/70 cursor-pointer max-md:order-4 max-md:h-10 max-md:px-2"
                   onClick={() => setCsvDialog(true)}
                   hidden={!purAcc.create}
                   data-testid="csv-import-btn"
@@ -7489,7 +7502,7 @@ export default function PurchasesPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`h-8 text-xs font-bold rounded-xl cursor-pointer max-md:order-3 max-md:h-10 ${showPurchaseDrafts ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400" : "border-border/70"}`}
+                  className={`h-8 text-xs font-bold rounded-xl cursor-pointer max-md:order-4 max-md:h-10 ${showPurchaseDrafts ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400" : "border-border/70"}`}
                   onClick={() => setShowPurchaseDrafts((v) => !v)}
                   hidden={!purAcc.create}
                   data-testid="purchase-drafts-btn"

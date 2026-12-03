@@ -40,7 +40,7 @@ export const getPageTitle = (pathname) => {
     case "/payment-success":
       return "Payment Success - DavaDesk";
     case "/scan":
-      return "Scanner - DavaDesk";
+      return "Scan purchase bill - DavaDesk";
     case "/assistant":
       return "DavaDesk AI - DavaDesk";
     case "/scan-bill":
